@@ -267,6 +267,7 @@ function renderEdbar() {
   $('#eb-submit').onclick = () => { if (!(st.results && st.results.every(x => x.ok))) return; st.submitted = Date.now(); save(); toast(`Partie ${ex.num} soumise.`); go('#/ex/' + ex.id); };
   $('#eb-hint').onclick = () => { showHint(); setPanel('instr'); setTimeout(() => { const h = $('#hintbox'); if (h) h.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 30); };
 }
+function revealPanel() { if (innerWidth <= 900) { const t = $('#ptabs'); if (t) t.scrollIntoView({ block: 'start', behavior: 'smooth' }); } }
 function setPanel(k) {
   view.panel = k;
   for (const t of $$('#ptabs .c-tab')) { const on = t.dataset.p === k; t.classList.toggle('selected', on); t.setAttribute('aria-selected', on); }
@@ -588,7 +589,7 @@ async function doRun(runId) {
   markErr();
   view.bottom = err || (errBuf.length && s.b.events.slice(from).some(e => (e.type === 'ch.close' && e.error) || e.type === 'error')) ? 'errors' : 'console';
   if (view.tab !== 'ex') { view.tab = 'ex'; renderCenter(); }
-  renderPanel(); setPanel('broker');
+  renderPanel(); setPanel('broker'); revealPanel();
   replay(s, from, true);
 }
 function ctxFor(ex) {
@@ -608,7 +609,7 @@ function doTests() {
   else st.status = 'progress';
   save();
   save(); renderParts(); renderCrumb();
-  renderPanel(); setPanel('results');
+  renderPanel(); setPanel('results'); revealPanel();
   if (ok && MANDATORY.every(id => S.ex[id].status === 'done') && ex.mandatory) toast('Parcours obligatoire terminé : le projet et le rapport sont disponibles dans « Livrables ».');
 }
 

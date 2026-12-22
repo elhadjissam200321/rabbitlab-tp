@@ -79,3 +79,24 @@ body.editor-mode #page-editor .c-split-pane { flex: 1; min-height: 0; }
   .summary-article > .lg-container { display: flex !important; flex-direction: column; gap: 32px; }
   .summary-article .lhs, .summary-article .rhs { width: 100% !important; max-width: none !important; min-width: 0; margin: 0 !important; }
 }
+/* editor: small and mid screens */
+#page-editor .lhs-footer { flex-wrap: wrap !important; justify-content: flex-end; row-gap: 8px; }
+#page-editor .lhs-footer #eb-hint { margin-right: auto; }
+#page-editor .--split-rhs > .tabs { flex-wrap: wrap !important; row-gap: 6px; -webkit-mask-image: none; mask-image: none; padding-top: 8px; padding-bottom: 8px; height: auto !important; }
+#page-editor .--split-rhs > .tabs .c-tab { margin-inline-end: 6px; }
+@media (max-width: 1100px) { #page-editor .--split-rhs > .tabs .c-tab { font-size: 14px; padding-left: 8px; padding-right: 8px; } }
+@media (max-width: 900px) {
+  body:has(#page-editor) { overflow-y: auto !important; }
+  #page-editor { position: static !important; height: auto !important; }
+  #page-editor .header { position: sticky; top: 0; z-index: 20; background: #fff; }
+  #page-editor .header .close-btn { font-size: 0; }
+  #page-editor .header .close-btn .c-icon { margin: 0; width: 20px; height: 20px; }
+  #page-editor .lhs-footer { position: sticky; bottom: 0; z-index: 15; background: #fbfcfe; box-shadow: 0 -6px 18px rgba(19,11,67,.08); padding: 10px 12px; }
+  #page-editor .lhs-footer button { padding-left: 10px; padding-right: 10px; }
+  #page-editor .lhs-footer #eb-hint span, #page-editor .lhs-footer .c-shortcut-keys { display: none; }
+  #page-editor .c-iteration-pane { min-height: 0; }
+  #page-editor .rl-ws { max-height: none; overflow-x: auto; overflow-y: hidden; }
+  #page-editor .c-iteration-pane .editor, #page-editor .c-split-pane .--split-lhs .editor { height: auto; overflow: visible; }
+  #page-editor .c-split-pane .--split-lhs, #page-editor .c-split-pane .--split-lhs .--tab-panel { overflow: visible; }
+  #page-editor .c-split-pane .--split-lhs { position: relative; }
+}
