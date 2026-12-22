@@ -100,3 +100,23 @@ body.editor-mode #page-editor .c-split-pane { flex: 1; min-height: 0; }
   #page-editor .c-split-pane .--split-lhs, #page-editor .c-split-pane .--split-lhs .--tab-panel { overflow: visible; }
   #page-editor .c-split-pane .--split-lhs { position: relative; }
 }
+/* quiz (niveaux 1 et 2) */
+.quiz { padding: 18px 20px 28px; max-width: 860px; font-family: var(--body-font, Poppins, sans-serif); color: #130b43; }
+.quiz-head { display: inline-block; background: #f0eefd; color: #604fcd; font-weight: 600; font-size: 13px; border-radius: 999px; padding: 4px 12px; margin-bottom: 14px; }
+.qcard { display: flex; gap: 14px; border: 1px solid #e6e3f8; border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; background: #fff; }
+.qcard.ok { border-color: #9fdcc3; background: #f5fcf9; }
+.qcard.ko { border-color: #f3b6b6; background: #fff7f7; }
+.qnum { flex: 0 0 28px; height: 28px; border-radius: 50%; background: #604fcd; color: #fff; font-weight: 700; font-size: 14px; display: flex; align-items: center; justify-content: center; }
+.qcard.ok .qnum { background: #2e9e74; } .qcard.ko .qnum { background: #d64545; }
+.qbody { flex: 1; min-width: 0; }
+.qp { margin: 2px 0 10px; font-size: 15px; font-weight: 500; line-height: 1.5; }
+.qp em { color: #5c5589; font-weight: 400; font-size: 13px; }
+.qcode { background: #f8f8fc; border: 1px solid #e6e3f8; border-radius: 8px; padding: 10px 12px; margin: 0 0 10px; overflow-x: auto; font: 13px/1.55 "Source Code Pro", monospace; }
+.qopts { display: grid; gap: 8px; }
+.qopt { display: flex; gap: 10px; align-items: flex-start; border: 1px solid #e6e3f8; border-radius: 9px; padding: 9px 12px; cursor: pointer; font-size: 14px; line-height: 1.45; background: #fff; }
+.qopt:hover { border-color: #b4abeb; }
+.qopt.on { border-color: #604fcd; background: #f6f4ff; }
+.qopt input { margin-top: 3px; accent-color: #604fcd; }
+.qfb { margin: 10px 0 0; font-size: 13.5px; line-height: 1.5; }
+.qcard.ok .qfb { color: #1f7a58; } .qcard.ko .qfb { color: #b23b3b; }
+.quiz-foot { color: #5c5589; font-size: 13px; }

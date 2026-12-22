@@ -52,7 +52,7 @@ function buildEditor(ex, st) {
   const pre = ex.prelude || [];
   return { src: pre.concat([st.code]).join('\n'), map: null, offset: pre.length };
 }
-RL.buildProgram = (ex, st) => ex.kind === 'order' ? buildOrder(ex, st) : ex.kind === 'editor' ? buildEditor(ex, st) : ex.kind === 'builder' ? builderProgram(st.model) : buildBlanks(ex, st);
+RL.buildProgram = (ex, st) => ex.kind === 'quiz' ? { src: RL.quizText(ex, st), map: null } : ex.kind === 'order' ? buildOrder(ex, st) : ex.kind === 'editor' ? buildEditor(ex, st) : ex.kind === 'builder' ? builderProgram(st.model) : buildBlanks(ex, st);
 
 /* French explanation of an error --------------------------------------- */
 RL.explain = function (err) {
@@ -133,130 +133,112 @@ const P04_PRODUCER = (n) => CONN.concat([
 /* ------------------------------------------------------------------ the parts */
 const EX = [];
 
-/* ===== 01 — Connexion ===== */
-EX.push({
-  id: 'p01', num: '01', title: 'Connexion', mandatory: true, minutes: 3, file: 'RabbitConfig.java', kind: 'order',
-  brief: "Ouvrez une connexion au broker puis un channel. Importez les classes, remettez les instructions dans l'ordre d'exécution et complétez les éléments manquants.",
-  goals: ['Les classes utilisées sont importées.', 'Le client se connecte au broker local (localhost:5672).', 'Un channel est ouvert sur cette connexion.'],
-  prefix: ['import com.rabbitmq.client.[[i1]];', 'import com.rabbitmq.client.[[i2]];', 'import com.rabbitmq.client.[[i3]];', ''],
-  blocks: [
-    { id: 'b1', code: 'ConnectionFactory factory = new ConnectionFactory();' },
-    { id: 'b2', code: 'factory.setHost("[[host]]");' },
-    { id: 'b3', code: 'Connection connection = factory.newConnection();' },
-    { id: 'b4', code: 'Channel channel = connection.[[mc]]();' }
-  ],
-  initialOrder: ['b3', 'b1', 'b4', 'b2'],
-  suffix: ['', 'System.out.println("Connected to " + factory.getHost() + ", channel #" + channel.getChannelNumber());'],
-  blanks: { i1: { ph: 'Classe', w: 18 }, i2: { ph: 'Classe', w: 18 }, i3: { ph: 'Classe', w: 18 }, host: { ph: 'hôte', w: 10 }, mc: { ph: 'méthode', w: 14 } },
-  label: 'RabbitConfig', checkImports: true,
-  runs: [{ id: 'run', label: 'Exécuter RabbitConfig', primary: true }],
-  run(ctx) { const p = ctx.program(); const s = ctx.session(); const r = s.run(p.src, { label: 'RabbitConfig', checkImports: true }); s.advance(); return { r }; },
-  tests(ctx) {
-    const p = ctx.program(), s = session();
-    const r = s.run(p.src, { label: 'RabbitConfig', checkImports: true }); s.advance();
-    const out = [];
-    if (!r.ok && r.error.kind !== 'runtime') { out.push(T('Le code compile', false, RL.explain(r.error))); return out.concat(['Connexion', 'Ordre', 'Channel'].map(n => SKIP(n))); }
-    out.push(T('Le code compile', true));
-    const conn = s.b.connections.find(c => c.label === 'RabbitConfig');
-    out.push(T('Connexion ouverte vers le broker local', conn && conn.open, r.ok ? 'Aucune connexion ouverte.' : RL.explain(r.error)));
-    const calls = s.calls.map(c => c.name), iH = calls.indexOf('setHost'), iN = calls.indexOf('newConnection');
-    out.push(T("Le host est configuré avant l'ouverture de la connexion", iH >= 0 && iN >= 0 && iH < iN, iH < 0 ? "setHost() n'est jamais exécuté." : "setHost() est exécuté après newConnection() : cette configuration n'est pas prise en compte pour la connexion déjà ouverte."));
-    const ch = conn && conn.channels.find(c => c.open);
-    out.push(T('Un channel est ouvert sur la connexion', !!ch && r.ok, r.ok ? "Aucun channel n'est ouvert." : RL.explain(r.error)));
-    return out;
-  },
-  hints: [
-    "Une instruction ne peut utiliser qu'un objet déjà créé. Commencez par l'objet qui n'a besoin de rien.",
-    'La chaîne est : fabrique → configuration de la fabrique → connexion TCP → channel. Le broker du TP tourne sur la machine locale.',
-    'Importez les trois types déclarés : ConnectionFactory, Connection et Channel. La méthode qui ouvre un channel commence par « create ».'
-  ],
-  project: (st) => ({ host: st.answers.host || 'localhost' })
-});
+/* ------------------------------------------------------------------ questions (niveaux 1 et 2) */
+// Chaque question : { id, type: 'single' | 'multi', prompt, code?, options: [...], answer: index | [indices], why }
+// Un test par question. En cas d'erreur, on donne une piste, jamais la réponse.
+function quizTests(ex) {
+  return (ctx) => ex.questions.map((q, i) => {
+    const a = ctx.state.answers[q.id];
+    let ok;
+    if (q.type === 'multi') { const got = Array.isArray(a) ? a.slice().sort().join(',') : ''; ok = got === q.answer.slice().sort().join(','); }
+    else ok = a !== undefined && a !== '' && Number(a) === q.answer;
+    const empty = a === undefined || a === '' || (Array.isArray(a) && !a.length);
+    return { name: `Question ${i + 1}`, ok, msg: ok ? q.why : empty ? 'Pas de réponse.' : 'Réponse incorrecte. ' + (q.clue || 'Relisez le cours de la partie.') };
+  });
+}
+function quizPart(def) {
+  const ex = Object.assign({ kind: 'quiz', runs: [], goals: def.questions.map((q) => q.prompt.replace(/\s+/g, ' ')) }, def);
+  ex.tests = quizTests(ex);
+  return ex;
+}
+RL.quizText = (ex, st) => ex.questions.map((q, i) => {
+  const a = st.answers[q.id];
+  const pick = q.type === 'multi' ? (Array.isArray(a) ? a.map(k => q.options[k]).join(' ; ') : '') : (a !== undefined && a !== '' ? q.options[a] : '');
+  return `// Q${i + 1}. ${q.prompt.replace(/\s+/g, ' ')}\n//     → ${pick || '(sans réponse)'}`;
+}).join('\n');
 
-/* ===== 02 — Création des queues ===== */
-const P02_TPL = ctxLines().concat(['', 'String queueName = "[[qn]]";', 'channel.[[m]](queueName, [[d]], [[x]], [[ad]], [[args]]);', 'System.out.println("Queue declared: " + queueName);']);
-EX.push({
-  id: 'p02', num: '02', title: 'Création des queues', mandatory: true, minutes: 3, file: 'RabbitConfig.java', kind: 'blanks',
-  brief: 'Déclarez la file du service de paiement. Choisissez chaque paramètre pour respecter le cahier des charges : le simulateur vérifie leur effet réel.',
-  goals: ['Nom de la file : payment.queue', 'Elle survit à un redémarrage du broker.', 'Plusieurs services, sur des connexions différentes, peuvent la consommer.', 'Elle ne disparaît pas quand son dernier consumer se déconnecte.'],
-  template: P02_TPL,
-  blanks: { qn: { ph: 'nom', w: 15 }, m: { ph: 'méthode', w: 14 }, d: { sel: ['true', 'false'], ph: 'durable' }, x: { sel: ['true', 'false'], ph: 'exclusive' }, ad: { sel: ['true', 'false'], ph: 'autoDelete' }, args: { sel: ['null', 'Map.of("x-max-length", 10000)'], ph: 'arguments' } },
-  runs: [{ id: 'run', label: 'Exécuter', primary: true }, { id: 'restart', label: 'Redémarrer le broker' }],
-  run(ctx, id) {
-    const s = ctx.session();
-    if (id === 'restart') { s.b.restart(); return {}; }
-    const r = s.run(ctx.program().src, { label: 'RabbitConfig' }); s.advance(); return { r };
-  },
-  tests(ctx) {
-    const src = ctx.program().src;
-    const base = () => { const s = session(); const r = s.run(src, { label: 'RabbitConfig' }); s.advance(); return { s, r }; };
-    const out = []; let { s, r } = base();
-    if (!r.ok) { out.push(T('La file est déclarée', false, RL.explain(r.error))); return out.concat(['Durabilité', 'Partage', 'Suppression automatique'].map(n => SKIP(n))); }
-    const q = s.b.queues.get('payment.queue');
-    const other = [...s.b.queues.keys()][0];
-    out.push(T('La file payment.queue est déclarée', !!q, other ? `La file déclarée s'appelle « ${other} » : le cahier des charges demande payment.queue.` : 'Aucune file déclarée.'));
-    if (!q) return out.concat(['Durabilité', 'Partage', 'Suppression automatique'].map(n => SKIP(n)));
-    s.b.restart();
-    const after = s.b.queues.get('payment.queue');
-    out.push(T('Elle survit au redémarrage du broker', !!after, q.exclusive ? "La file a été supprimée avec la connexion qui l'avait déclarée : c'est l'effet d'un autre paramètre que la durabilité." : "La file a disparu au redémarrage : elle n'est pas durable."));
-    ({ s } = base());
-    const sk = s.sink('payment.queue', 'InventoryService'); s.advance();
-    const locked = errorsOf(s).some(e => /RESOURCE_LOCKED/.test(e.reason || ''));
-    out.push(T('Un second service (autre connexion) peut la consommer', !locked && sk.r.ok, "Le broker refuse le second service : RESOURCE_LOCKED. La file est réservée à la connexion qui l'a déclarée."));
-    if (locked) { out.push(SKIP('Elle reste en place sans consumer', 'Non évaluable tant que la file est réservée à une seule connexion.')); return out; }
-    s.b.closeChannel(sk.ch, null); s.advance();
-    out.push(T('Elle reste en place quand le dernier consumer se déconnecte', s.b.queues.has('payment.queue'), "La file a été supprimée dès que son dernier consumer s'est déconnecté."));
-    return out;
-  },
-  hints: [
-    'Lisez chaque exigence comme un test : que se passe-t-il au redémarrage ? quand un second service se connecte ? quand le dernier consumer part ? Le bouton « Redémarrer le broker » vous permet de vérifier.',
-    'Les trois booléens sont, dans l’ordre : durable, exclusive, autoDelete. Le dernier argument (arguments optionnels) peut rester null.',
-    'Une file partagée et permanente : durable = true, exclusive = false, autoDelete = false.'
+/* ===== 01 — Connexion (niveau 1 : questions) ===== */
+EX.push(quizPart({
+  id: 'p01', num: '01', title: 'Connexion', level: 1, mandatory: true, minutes: 2, file: 'Questions',
+  brief: "Avant d'écrire du code : qui parle à qui, par quel protocole, et à travers quoi ? Répondez aux cinq questions, puis lancez les tests.",
+  questions: [
+    { id: 'q1', type: 'single', prompt: 'Dans une architecture avec RabbitMQ, le service de commandes envoie un événement. Où va-t-il ?',
+      options: ['Directement au service de paiement', 'Au broker RabbitMQ, qui le garde jusqu’à ce qu’un consumer le lise', 'Dans une base de données partagée par tous les services', 'Par un appel de méthode distante (RMI)'], answer: 1,
+      why: 'Le broker est un intermédiaire : l’émetteur et le récepteur ne se connaissent pas et n’ont pas besoin d’être actifs en même temps.', clue: 'Pensez au rôle de l’intermédiaire.' },
+    { id: 'q2', type: 'single', prompt: 'Quel protocole le client Java utilise-t-il pour parler à RabbitMQ dans ce TP ?',
+      options: ['HTTP', 'JMS', 'AMQP 0-9-1', 'gRPC'], answer: 2,
+      why: 'AMQP 0-9-1 est le protocole du client Java classique. JMS est une API Java, pas un protocole réseau.', clue: 'Une API et un protocole, ce n’est pas la même chose.' },
+    { id: 'q3', type: 'single', prompt: 'Sur quel port le broker attend-il les connexions AMQP par défaut ?',
+      options: ['80', '5672', '15672', '8080'], answer: 1,
+      why: '5672 est le port AMQP (5671 avec TLS). 15672 est celui de l’interface d’administration web.', clue: 'Un des ports proposés sert à l’interface web, pas au protocole.' },
+    { id: 'q4', type: 'single', prompt: 'Quelle affirmation sur Connection et Channel est juste ?',
+      options: ['On ouvre une nouvelle Connection pour chaque message', 'Une Connection est une connexion TCP coûteuse ; on ouvre à l’intérieur des channels légers', 'Un Channel peut exister sans Connection', 'Connection et Channel sont deux noms du même objet'], answer: 1,
+      why: 'On garde une Connection par application et on travaille dans des channels, qui partagent le même lien TCP.', clue: 'Lequel des deux est coûteux à ouvrir ?' },
+    { id: 'q5', type: 'single', prompt: 'Dans quel ordre le code Java ouvre-t-il la communication ?',
+      options: ['newConnection → ConnectionFactory → setHost → createChannel', 'ConnectionFactory → setHost → newConnection → createChannel', 'createChannel → newConnection → setHost → ConnectionFactory', 'setHost → createChannel → ConnectionFactory → newConnection'], answer: 1,
+      why: 'On crée la fabrique, on la configure, on ouvre la connexion, puis un channel dans cette connexion.', clue: 'Un objet ne peut être utilisé qu’après avoir été créé.' }
   ],
-  project: (st) => ({ queue: { name: st.answers.qn, durable: st.answers.d === 'true', exclusive: st.answers.x === 'true', autoDelete: st.answers.ad === 'true', args: st.answers.args } })
-});
+  hints: ['Le cours de la partie (page de l’exercice) contient toutes les réponses.', 'Le port de l’interface web et celui d’AMQP ne sont pas les mêmes.', 'Fabrique → configuration → connexion → channel.'],
+  project: () => ({ host: 'localhost' })
+}));
 
-/* ===== 03 — Publication ===== */
-EX.push({
-  id: 'p03', num: '03', title: "Publication d'un message", mandatory: true, minutes: 3, file: 'Producer.java', kind: 'blanks',
-  brief: "Publiez la commande #1001 dans payment.queue en passant par l'exchange par défaut. Le texte contient des accents et le symbole € : l'encodage compte.",
-  goals: ['Le message contient « #1001 » (par exemple : Commande #1001 validée : 450 €).', 'Il est converti en octets UTF-8.', "Il passe par l'exchange par défaut, qui route vers la file portant le nom de la routing key.", 'Il arrive dans payment.queue.'],
-  template: ctxLines(['channel.queueDeclare("payment.queue", true, false, false, null);']).concat(['', 'String message = "[[msg]]";', 'byte[] body = message.[[gb]](StandardCharsets.[[cs]]);', 'channel.[[pub]]("[[ex]]", "[[rk]]", null, body);', 'System.out.println(" [x] Sent \'" + message + "\'");']),
-  blanks: { msg: { ph: 'Commande #1001 validée : 450 €', w: 30 }, gb: { ph: 'méthode', w: 10 }, cs: { ph: 'charset', w: 10 }, pub: { ph: 'méthode', w: 13 }, ex: { ph: 'exchange', w: 10 }, rk: { ph: 'routing key', w: 15 } },
-  runs: [{ id: 'run', label: 'Exécuter le Producer', primary: true }],
-  run(ctx) { const s = ctx.session(); const r = s.run(ctx.program().src, { label: 'Producer' }); s.advance(); return { r }; },
-  tests(ctx) {
-    const s = session(); const r = s.run(ctx.program().src, { label: 'Producer' }); s.advance();
-    const out = [];
-    if (!r.ok) { out.push(T('Le Producer s’exécute', false, RL.explain(r.error))); return out.concat(['Channel', 'Arrivée', 'Routage', 'Contenu', 'Encodage'].map(n => SKIP(n))); }
-    out.push(T('Le Producer s’exécute sans exception', true));
-    const chErr = errorsOf(s).find(e => e.type === 'ch.close');
-    out.push(T('Le broker accepte la publication', !chErr, chErr ? RL.explain({ kind: 'runtime', msg: chErr.reason }) + ' Le programme affiche pourtant « Sent » : basicPublish() est asynchrone.' : ''));
-    const q = s.b.queues.get('payment.queue'), m = q && q.ready[0];
-    const pub = Q.events(s, 'publish')[0];
-    out.push(T('Le message arrive dans payment.queue', !!m, pub && Q.events(s, 'unroutable').length ? `Le message publié sur « ${pub.exchange || '(défaut)'} » avec la clé « ${pub.key} » n'a trouvé aucune file : il est perdu.` : "payment.queue est vide."));
-    out.push(T("Il passe par l'exchange par défaut", pub && pub.exchange === '' && pub.key === 'payment.queue', pub ? `Publication sur « ${pub.exchange || '(défaut)'} » avec la clé « ${pub.key} ».` : 'Aucune publication.'));
-    out.push(T('Le message contient #1001', m && /#1001/.test(m.label), 'Le texte publié ne contient pas « #1001 ».'));
-    const sent = (Q.printed(s, 'Producer')[0] || '').replace(/^ \[x\] Sent '/, '').replace(/'$/, '');
-    const got = m ? RL.decode(m.body, 'UTF-8') : '';
-    out.push(T('Il est lisible en UTF-8', m && got === sent && /[^\x00-\x7f]/.test(sent), !m ? 'Pas de message à vérifier.' : got !== sent ? `Un consumer qui décode en UTF-8 lira « ${got} » au lieu de « ${sent} ».` : 'Ajoutez au moins un caractère accentué ou « € » au texte pour vérifier l’encodage.'));
-    return out;
-  },
-  hints: [
-    "basicPublish() attend : exchange, routing key, propriétés, corps en octets. Avec l'exchange par défaut, la routing key est le nom de la file.",
-    "L'exchange par défaut n'a pas de nom : c'est la chaîne vide. Les octets s'obtiennent avec getBytes(...).",
-    'Charset : UTF_8 (classe StandardCharsets). Exchange : "" ; routing key : "payment.queue".'
+/* ===== 02 — Création des queues (niveau 1 : questions) ===== */
+EX.push(quizPart({
+  id: 'p02', num: '02', title: 'Création des queues', level: 1, mandatory: true, minutes: 2, file: 'Questions',
+  brief: 'Le service de paiement a besoin de sa file. Pour chaque exigence, choisissez le bon paramètre de queueDeclare(nom, durable, exclusive, autoDelete, arguments).',
+  questions: [
+    { id: 'q1', type: 'single', prompt: 'payment.queue doit survivre à un redémarrage du broker. Quel paramètre faut-il mettre à true ?',
+      options: ['durable', 'exclusive', 'autoDelete', 'aucun : c’est automatique'], answer: 0,
+      why: 'durable = true : la déclaration de la file est conservée au redémarrage.', clue: 'Un seul des trois booléens parle de la vie de la file après un redémarrage.' },
+    { id: 'q2', type: 'single', prompt: 'Trois services, chacun avec sa propre connexion, doivent pouvoir lire la même file. Quel réglage les en empêcherait ?',
+      options: ['durable = true', 'exclusive = true', 'autoDelete = false', 'arguments = null'], answer: 1,
+      why: 'Une file exclusive appartient à la connexion qui l’a déclarée : les autres reçoivent RESOURCE_LOCKED.', clue: 'Cherchez le paramètre qui réserve la file à une seule connexion.' },
+    { id: 'q3', type: 'single', prompt: 'Une file déclarée avec autoDelete = true est supprimée…',
+      options: ['après chaque message lu', 'quand son dernier consumer se désabonne', 'à chaque redémarrage du broker', 'jamais'], answer: 1,
+      why: 'autoDelete supprime la file quand son dernier consumer part. Pour une file de service permanente, on garde false.', clue: 'Le nom parle de suppression automatique : à quel moment ?' },
+    { id: 'q4', type: 'single', prompt: 'Le Producer et le Consumer déclarent tous les deux payment.queue avec les mêmes paramètres. Que se passe-t-il ?',
+      options: ['Une erreur : la file existe déjà', 'Rien de spécial : la déclaration est idempotente', 'La file est vidée', 'Une seconde file du même nom est créée'], answer: 1,
+      why: 'Redéclarer une file identique ne change rien. C’est pourquoi chaque programme peut déclarer ce dont il a besoin.', clue: 'Deux déclarations identiques, deux objets différents ?' },
+    { id: 'q5', type: 'single', prompt: 'Un collègue redéclare payment.queue avec durable = false alors qu’elle existe en durable. Que fait le broker ?',
+      options: ['Il remplace les paramètres', 'Il ignore la différence', 'Il ferme le channel avec l’erreur 406 PRECONDITION_FAILED', 'Il vide la file'], answer: 2,
+      why: 'Les paramètres d’une file existante ne changent pas : une déclaration différente provoque l’erreur 406 et ferme le channel.', clue: 'Le broker accepte-t-il qu’on change les paramètres d’une file existante ?' }
   ],
-  project: (st) => ({ charset: st.answers.cs, message: st.answers.msg })
-});
+  hints: ['Les trois booléens sont, dans l’ordre : durable, exclusive, autoDelete.', 'Une file partagée et permanente : durable = true, exclusive = false, autoDelete = false.', 'Une déclaration différente d’une file existante est une erreur de channel (code 406).'],
+  project: () => ({ queue: { name: 'payment.queue', durable: true, exclusive: false, autoDelete: false, args: 'null' } })
+}));
+
+/* ===== 03 — Publication (niveau 2 : lire du code et prédire) ===== */
+EX.push(quizPart({
+  id: 'p03', num: '03', title: "Publication d'un message", level: 2, mandatory: true, minutes: 3, file: 'Questions',
+  brief: 'Lisez chaque extrait de code et prédisez ce que fait le broker. Le code ne s’écrit pas encore : il se lit.',
+  questions: [
+    { id: 'q1', type: 'single', prompt: 'Vers quelle file part ce message ?', code: 'channel.queueDeclare("payment.queue", true, false, false, null);\nchannel.basicPublish("", "payment.queue", null, body);',
+      options: ['payment.queue', 'Toutes les files du broker', 'Aucune : il faut d’abord créer un exchange', 'Une nouvelle file nommée ""'], answer: 0,
+      why: 'L’exchange par défaut (nom vide) route vers la file dont le nom est égal à la routing key.', clue: 'Que fait l’exchange par défaut de la routing key ?' },
+    { id: 'q2', type: 'single', prompt: 'Seule payment.queue existe. Que devient ce message ?', code: 'channel.basicPublish("", "paiement.queue", null, body);\nSystem.out.println(" [x] Sent");',
+      options: ['Il arrive dans payment.queue', 'Le broker crée la file paiement.queue', 'Il est perdu, et le programme affiche quand même « Sent »', 'basicPublish lève une exception'], answer: 2,
+      why: 'Un message qui ne trouve aucune file est perdu sans erreur. basicPublish est asynchrone : « Sent » ne prouve rien.', clue: 'Regardez bien l’orthographe de la routing key.' },
+    { id: 'q3', type: 'single', prompt: 'Le Producer encode « 450 € » en UTF-8. Le Consumer décode avec ce code. Qu’affiche-t-il ?', code: 'String text = new String(delivery.getBody(), StandardCharsets.ISO_8859_1);',
+      options: ['450 €', 'Un texte déformé, par exemple 450 â‚¬', 'Rien : le message est refusé', 'Une exception'], answer: 1,
+      why: 'Le corps est un tableau d’octets : il faut décoder avec le même charset qu’à l’encodage (UTF-8).', clue: 'Les deux côtés utilisent-ils le même charset ?' },
+    { id: 'q4', type: 'single', prompt: 'Pour RabbitMQ, le corps d’un message est…',
+      options: ['une String Java', 'un tableau d’octets', 'un objet JSON obligatoirement', 'un objet Java sérialisé obligatoirement'], answer: 1,
+      why: 'Le broker transporte des octets sans les interpréter. Le format (texte, JSON…) est une convention entre producteur et consommateur.', clue: 'Que fait getBytes() ?' },
+    { id: 'q5', type: 'multi', prompt: 'Quels arguments de basicPublish sont dans le bon ordre ? (cochez toutes les bonnes réponses)', code: 'channel.basicPublish(exchange, routingKey, props, body);',
+      options: ['channel.basicPublish("", "payment.queue", null, body)', 'channel.basicPublish("payment.queue", "", null, body)', 'channel.basicPublish("orders.exchange", "order.created", null, body)', 'channel.basicPublish(body, "payment.queue", null, "")'], answer: [0, 2],
+      why: 'L’ordre est : exchange, routing key, propriétés, corps.', clue: 'Comparez chaque appel à la signature donnée.' }
+  ],
+  hints: ['Avec l’exchange par défaut, la routing key est le nom de la file.', 'basicPublish ne vérifie pas qu’une file a reçu le message.', 'Signature : basicPublish(exchange, routingKey, props, body).'],
+  project: () => ({ charset: 'UTF_8', message: 'Commande #1001 validée : 450 €' })
+}));
 
 /* ===== 04 — Consommation ===== */
 EX.push({
-  id: 'p04', num: '04', title: 'Consommation', mandatory: true, minutes: 4, file: 'Consumer.java', kind: 'blanks',
-  brief: 'Écrivez le PaymentConsumer : il lit les commandes de payment.queue et les affiche. Lancez-le séparément du Producer et observez la console.',
+  id: 'p04', num: '04', title: 'Consommation', level: 2, mandatory: true, minutes: 4, file: 'Consumer.java', kind: 'blanks',
+  brief: 'Premier code : complétez le PaymentConsumer en choisissant dans les listes. Il lit les commandes de payment.queue et les affiche. Lancez-le séparément du Producer et observez la console.',
   goals: ['Le consumer s’abonne à payment.queue.', 'Il lit le corps du message et le décode en UTF-8.', 'Il reçoit les commandes publiées avant et après son démarrage.'],
   template: ctxLines(['channel.queueDeclare("payment.queue", true, false, false, null);']).concat(['', 'DeliverCallback deliverCallback = (consumerTag, delivery) -> {', '    String message = new String(delivery.[[gb]](), StandardCharsets.[[cs]]);', '    System.out.println(" [x] Received \'" + message + "\'");', '};', 'channel.[[bc]]("[[q]]", true, deliverCallback, consumerTag -> { });', 'System.out.println(" [*] Waiting for messages.");']),
-  blanks: { gb: { ph: 'méthode', w: 9 }, cs: { ph: 'charset', w: 8 }, bc: { ph: 'méthode', w: 13 }, q: { ph: 'file', w: 14 } },
+  blanks: { gb: { sel: ['getBody', 'getEnvelope', 'getProperties', 'toString'], ph: 'méthode' }, cs: { sel: ['UTF_8', 'ISO_8859_1', 'US_ASCII'], ph: 'charset' }, bc: { sel: ['basicConsume', 'basicGet', 'basicPublish', 'queueBind'], ph: 'méthode' }, q: { sel: ['payment.queue', 'inventory.queue', 'orders.exchange'], ph: 'file' } },
   note: 'autoAck = true pour l’instant : la Partie 06 traite les accusés de réception.',
   runs: [{ id: 'producer', label: 'Lancer le Producer' }, { id: 'consumer', label: 'Lancer le Consumer', primary: true }],
   run(ctx, id) {
@@ -294,7 +276,7 @@ EX.push({
 
 /* ===== 05 — Exchanges et bindings (builder) ===== */
 EX.push({
-  id: 'p05', num: '05', title: 'Exchanges et bindings', mandatory: true, minutes: 5, file: 'RabbitConfig.java', kind: 'builder',
+  id: 'p05', num: '05', title: 'Exchanges et bindings', level: 2, mandatory: true, minutes: 5, file: 'RabbitConfig.java', kind: 'builder',
   brief: "Construisez l'architecture : un exchange pour les événements de commande, une file par service, des bindings, et branchez chaque consumer sur sa file.",
   goals: ['Exchange durable « orders.exchange » ; le Producer publie dessus.', 'PaymentConsumer reçoit order.created.', 'InventoryConsumer reçoit order.created et order.cancelled.', "NotificationConsumer reçoit tous les événements order.*, y compris ceux qui seront ajoutés plus tard, avec un seul binding."],
   initialModel: () => ({ exchanges: [], queues: [{ name: 'payment.queue', durable: true }], bindings: [], consumers: { PaymentConsumer: '', InventoryConsumer: '', NotificationConsumer: '' }, target: '' }),
@@ -332,46 +314,31 @@ EX.push({
   project: (st) => ({ topology: JSON.parse(JSON.stringify(st.model)) })
 });
 
-/* ===== 05b — Types d'exchanges (optional) ===== */
-const P05B_PRE = [
-  'channel.queueDeclare("errors.queue", true, false, false, null);',
-  'channel.queueDeclare("audit.queue", true, false, false, null);',
-  'channel.queueDeclare("analytics.queue", true, false, false, null);',
-  'channel.queueDeclare("eu.queue", true, false, false, null);',
-  'channel.queueDeclare("invoices.queue", true, false, false, null);'
-];
-EX.push({
-  id: 'p05b', num: '05+', title: "Les quatre types d'exchanges", mandatory: false, minutes: 4, file: 'RabbitConfig.java', kind: 'blanks',
-  brief: "Pour chaque besoin, complétez le type d'exchange ou les clés de binding. Les messages de test sont publiés automatiquement.",
-  goals: ['Direct : errors.queue reçoit uniquement les logs de niveau « error ».', 'Fanout : audit.queue et analytics.queue reçoivent toutes les commandes, quelle que soit la clé.', "Topic : eu.queue reçoit les commandes européennes, quel que soit le niveau de détail (order.eu.fr, order.eu.de.berlin), mais pas order.us.ny.", 'Headers : invoices.queue reçoit seulement les documents qui sont à la fois format=pdf et type=invoice.'],
-  template: ctxLines(P05B_PRE).concat(['', '// 1. Direct', 'channel.exchangeDeclare("logs.direct", BuiltinExchangeType.[[t1]], true);', 'channel.queueBind("errors.queue", "logs.direct", "[[k1]]");', '', '// 2. Fanout', 'channel.exchangeDeclare("orders.broadcast", BuiltinExchangeType.[[t2]], true);', 'channel.queueBind("audit.queue", "orders.broadcast", "[[k2]]");', 'channel.queueBind("analytics.queue", "orders.broadcast", "[[k3]]");', '', '// 3. Topic', '~channel.exchangeDeclare("orders.region", BuiltinExchangeType.TOPIC, true);', 'channel.queueBind("eu.queue", "orders.region", "[[k4]]");', '', '// 4. Headers', '~channel.exchangeDeclare("documents", BuiltinExchangeType.HEADERS, true);', '~Map<String, Object> match = new HashMap<>();', 'match.put("x-match", "[[k5]]");', '~match.put("format", "pdf");', '~match.put("type", "invoice");', '~channel.queueBind("invoices.queue", "documents", "", match);']),
-  blanks: { t1: { sel: ['DIRECT', 'FANOUT', 'TOPIC', 'HEADERS'], ph: 'type' }, k1: { ph: 'clé', w: 10 }, t2: { sel: ['DIRECT', 'FANOUT', 'TOPIC', 'HEADERS'], ph: 'type' }, k2: { ph: 'clé', w: 10 }, k3: { ph: 'clé', w: 10 }, k4: { ph: 'motif', w: 12 }, k5: { sel: ['all', 'any'], ph: 'x-match' } },
-  runs: [{ id: 'run', label: 'Exécuter et publier les tests', primary: true }],
-  scenario(src) {
-    const s = session(); const r = s.run(src, { label: 'RabbitConfig' }); s.advance();
-    if (!r.ok) return { s, r };
-    const sinks = {}; for (const q of ['errors.queue', 'audit.queue', 'analytics.queue', 'eu.queue', 'invoices.queue']) sinks[q] = s.sink(q, q.replace('.queue', '') + '-consumer');
-    for (const k of ['error', 'info', 'warning']) s.publish('logs.direct', k, 'log ' + k);
-    for (const k of ['order.created', 'anything']) s.publish('orders.broadcast', k, 'broadcast ' + k);
-    for (const k of ['order.eu.fr', 'order.eu.de.berlin', 'order.us.ny']) s.publish('orders.region', k, 'region ' + k);
-    for (const [f, t] of [['pdf', 'invoice'], ['pdf', 'report'], ['xml', 'invoice']]) s.publish('documents', '', `doc ${f}/${t}`, { headers: { format: f, type: t } });
-    s.advance(); return { s, r, sinks };
-  },
-  run(ctx) { const res = this.scenario(ctx.program().src); ctx.adopt(res.s); return { r: res.r }; },
-  tests(ctx) {
-    const { s, r, sinks } = this.scenario(ctx.program().src), out = [];
-    if (!r.ok) { out.push(T('La configuration se déploie', false, RL.explain(r.error))); return out.concat(['Direct', 'Fanout', 'Topic', 'Headers'].map(n => SKIP(n))); }
-    const chk = (name, q, want) => { const got = sinks[q].got.map(x => x.replace(/^\w+ /, '')).sort(); const w = want.slice().sort(); out.push(T(name, JSON.stringify(got) === JSON.stringify(w), `${q} reçoit : ${got.length ? got.join(', ') : 'rien'} — attendu : ${w.join(', ')}.`)); };
-    chk('Direct : seulement « error »', 'errors.queue', ['error']);
-    chk('Fanout : audit reçoit tout', 'audit.queue', ['order.created', 'anything']);
-    chk('Fanout : analytics reçoit tout', 'analytics.queue', ['order.created', 'anything']);
-    chk('Topic : commandes européennes', 'eu.queue', ['order.eu.fr', 'order.eu.de.berlin']);
-    chk('Headers : pdf ET invoice', 'invoices.queue', ['pdf/invoice']);
-    return out;
-  },
-  hints: ["Direct compare des clés identiques ; fanout ignore la clé ; topic compare un motif ; headers compare des en-têtes.", "Le niveau de détail variable (order.eu.fr ou order.eu.de.berlin) demande le joker qui couvre plusieurs mots.", 'DIRECT / error ; FANOUT (clés quelconques) ; order.eu.# ; x-match = all.'],
+/* ===== 05b — Types d'exchanges (niveau 2 : prédire le routage) ===== */
+EX.push(quizPart({
+  id: 'p05b', num: '05+', title: "Les quatre types d'exchanges", level: 2, mandatory: true, minutes: 3, file: 'Questions',
+  brief: 'Pour chaque exchange, prédisez quelles files reçoivent le message. Attention aux motifs topic : comptez les mots.',
+  questions: [
+    { id: 'q1', type: 'single', prompt: 'Exchange fanout, trois files liées avec les clés « a », « b » et « c ». On publie avec la clé « x ». Combien de files reçoivent une copie ?',
+      options: ['0', '1', '3', 'Seulement celle dont la clé ressemble le plus'], answer: 2,
+      why: 'Un exchange fanout ignore la clé : toutes les files liées reçoivent une copie.', clue: 'Le fanout regarde-t-il la clé ?' },
+    { id: 'q2', type: 'single', prompt: 'Exchange direct, files liées avec « error » et « warning ». On publie avec la clé « info ». Que se passe-t-il ?',
+      options: ['Les deux files reçoivent le message', 'La file « warning » le reçoit', 'Aucune file ne le reçoit : le message est perdu', 'Le broker renvoie une erreur au Producer'], answer: 2,
+      why: 'Direct : la routing key doit être identique à la binding key. Sans file correspondante, le message est perdu.', clue: 'Direct = égalité exacte des clés.' },
+    { id: 'q3', type: 'multi', prompt: 'Exchange topic. On publie « order.eu.created ». Quelles files le reçoivent ?',
+      code: 'A : order.*\nB : order.#\nC : *.created\nD : order.eu.*',
+      options: ['A', 'B', 'C', 'D'], answer: [1, 3],
+      why: '« * » remplace exactement un mot, « # » zéro ou plusieurs. order.eu.created a trois mots : B et D correspondent, A et C n’en couvrent que deux.', clue: 'Comptez les mots séparés par des points.' },
+    { id: 'q4', type: 'single', prompt: 'Exchange headers, liaison { format: pdf, type: report } avec x-match = any. Le message a les en-têtes { format: pdf, type: log }. Est-il reçu ?',
+      options: ['Oui : un en-tête correspondant suffit', 'Non : il faut que tous les en-têtes correspondent', 'Non : un exchange headers utilise la routing key', 'Oui, mais en double'], answer: 0,
+      why: 'x-match = any : au moins un en-tête doit correspondre. Avec all, il les faudrait tous.', clue: 'Que signifie « any » ?' },
+    { id: 'q5', type: 'single', prompt: 'Chaque commande doit être copiée vers l’audit, les statistiques et les notifications, sans tenir compte d’une clé. Quel type d’exchange choisir ?',
+      options: ['direct', 'fanout', 'topic', 'headers'], answer: 1,
+      why: 'Diffuser à toutes les files liées, c’est exactement le rôle de fanout.', clue: 'Lequel ignore complètement la clé ?' }
+  ],
+  hints: ['direct : clé identique ; fanout : clé ignorée ; topic : motifs ; headers : en-têtes.', 'Dans un motif topic, * = un mot exactement, # = zéro ou plusieurs mots.', 'x-match = any : un seul en-tête suffit ; all : tous.'],
   project: () => ({ exchangeTypes: true })
-});
+}));
 
 /* ===== 06 — ACK et NACK (editor) ===== */
 const P06_PRE = CONN.concat(['channel.queueDeclare("payment.queue", true, false, false, null);']);
@@ -405,7 +372,7 @@ function p06Scenario(code) {
   return { s, r: r2.ok ? (e ? { ok: false, error: e } : r) : r2 };
 }
 EX.push({
-  id: 'p06', num: '06', title: 'ACK et NACK', mandatory: true, minutes: 5, file: 'Consumer.java', kind: 'editor',
+  id: 'p06', num: '06', title: 'ACK et NACK', level: 3, mandatory: true, minutes: 5, file: 'Consumer.java', kind: 'editor',
   brief: "En production, le PaymentConsumer s'est arrêté pendant un paiement : la commande a disparu. Modifiez le code pour qu'aucune commande ne soit perdue et qu'une commande invalide ne bloque pas la file.",
   goals: ['Acquittement manuel.', 'Une commande traitée est confirmée après son traitement.', 'Une commande invalide est refusée sans retour dans la file.', "Si le consumer s'arrête pendant un traitement, la commande est relivrée."],
   prelude: P06_PRE, initialCode: P06_CODE, context: 'Contexte (Parties 01 à 04) : factory, connection, channel et payment.queue sont déjà déclarés.',
@@ -452,7 +419,7 @@ EX.push({
 
 /* ===== 07 — Durabilité et persistance ===== */
 EX.push({
-  id: 'p07', num: '07', title: 'Durabilité et persistance', mandatory: false, minutes: 3, file: 'RabbitConfig.java', kind: 'blanks',
+  id: 'p07', num: '07', title: 'Durabilité et persistance', level: 3, mandatory: true, minutes: 3, file: 'RabbitConfig.java', kind: 'blanks',
   brief: "Cette configuration perd les commandes quand le broker redémarre. Publiez, redémarrez le broker, observez la perte, puis réparez la configuration et refaites le test.",
   goals: ["L'exchange, la file et le binding existent toujours après le redémarrage.", 'La commande #7001 est toujours dans inventory.queue.', 'Vous avez exécuté vous-même le test de redémarrage.'],
   template: ctxLines().concat(['', 'channel.exchangeDeclare("orders.exchange", BuiltinExchangeType.TOPIC, [[exd]]);', 'channel.queueDeclare("inventory.queue", [[qd]], false, false, null);', 'channel.queueBind("inventory.queue", "orders.exchange", "order.created");', 'byte[] body = "Commande #7001".getBytes(StandardCharsets.UTF_8);', 'channel.basicPublish("orders.exchange", "order.created", [[pr]], body);']),
@@ -502,7 +469,7 @@ const p08Stats = (s) => {
   return st;
 };
 EX.push({
-  id: 'p08', num: '08', title: 'Work queues et prefetch', mandatory: false, minutes: 4, file: 'Consumer.java', kind: 'blanks',
+  id: 'p08', num: '08', title: 'Work queues et prefetch', level: 3, mandatory: true, minutes: 4, file: 'Consumer.java', kind: 'blanks',
   brief: "Deux instances de l'InventoryConsumer se partagent inventory.queue : le Worker A est rapide, le Worker B lent. Réglez la distribution pour que le worker lent ne retienne pas de commandes en attente.",
   goals: ['Les 10 commandes sont traitées une seule fois.', 'Le Worker B (lent) ne détient jamais plus d’une commande non acquittée.', 'Le Worker A (rapide) traite au moins deux fois plus de commandes que B.'],
   template: P08_TPL,
@@ -535,7 +502,7 @@ function p09Run(src, fail) {
   const r = s.run(src, { label: 'Producer' }); s.advance(); return { s, r };
 }
 EX.push({
-  id: 'p09', num: '09', title: 'Publisher confirms', mandatory: false, minutes: 3, file: 'Producer.java', kind: 'order', pool: true,
+  id: 'p09', num: '09', title: 'Publisher confirms', level: 3, mandatory: true, minutes: 3, file: 'Producer.java', kind: 'order', pool: true,
   brief: "Le Producer doit savoir si le broker a bien pris la commande en charge. Placez les instructions utiles dans l'ordre ; laissez de côté celles qui n'ont rien à faire dans un Producer.",
   goals: ['Le Producer active les confirmations avant de publier.', 'Il attend la confirmation du broker.', 'Si le broker refuse, le message « confirmed » ne s’affiche pas.', 'La confirmation de publication n’est pas l’accusé de réception d’un consumer.'],
   prefix: ctxLines(['channel.exchangeDeclare("orders.exchange", BuiltinExchangeType.TOPIC, true);', 'channel.queueDeclare("payment.queue", true, false, false, null);', 'channel.queueBind("payment.queue", "orders.exchange", "order.created");', 'byte[] body = "Commande #9001".getBytes(StandardCharsets.UTF_8);']).concat(['']),
@@ -581,7 +548,7 @@ function p10Scenario(src) {
   return { s, r: e ? { ok: false, error: e } : r };
 }
 EX.push({
-  id: 'p10', num: '10', title: 'Retry, DLX et DLQ', mandatory: false, minutes: 5, file: 'RabbitConfig.java', kind: 'blanks',
+  id: 'p10', num: '10', title: 'Retry, DLX et DLQ', level: 4, mandatory: true, minutes: 5, file: 'RabbitConfig.java', kind: 'blanks',
   brief: "La passerelle de paiement est parfois indisponible. Complétez les arguments des files : un refus envoie le paiement dans une file d'attente de 5 s, qui le renvoie ensuite vers payment.queue. Après 3 nouvelles tentatives, il part en DLQ.",
   goals: ['Un rejet dans payment.queue part vers orders.retry avec la clé payment.retry.', "payment.retry.queue garde le message 5 s, puis le renvoie à payment.queue par l'exchange par défaut.", '#3002 (échec temporaire unique) réussit au 2e essai.', '#3003 (passerelle en panne) est tenté 4 fois au total puis rangé dans payment.dlq.', '#3004 (carte refusée, échec définitif) va directement en DLQ.'],
   template: P10_TPL,
@@ -661,7 +628,7 @@ function p11Run(code, opts) {
   const e = s.advance(60000); return { s, r: e ? { ok: false, error: e } : r };
 }
 EX.push({
-  id: 'p11', num: '11', title: 'Incident final', mandatory: true, minutes: 6, file: 'Projet complet', kind: 'editor',
+  id: 'p11', num: '11', title: 'Incident final', level: 4, mandatory: true, minutes: 6, file: 'Projet complet', kind: 'editor',
   brief: "Le système de commandes en production est en panne. Lisez le journal de production, inspectez le code, trouvez et corrigez les erreurs. Les tests automatiques valident le projet complet.",
   goals: ['PaymentConsumer reçoit order.created ; InventoryConsumer order.created et order.cancelled ; NotificationConsumer tout.', 'Aucun channel fermé par une erreur ; tous les consumers en acquittement manuel.', 'Les commandes publiées pendant que les services sont arrêtés survivent à un redémarrage du broker.'],
   prelude: P11_PRE, initialCode: P11_CODE, context: 'Contexte : factory, connection et channel (Partie 01) sont déjà créés.', logs: P11_LOGS,

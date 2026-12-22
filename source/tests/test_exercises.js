@@ -21,28 +21,19 @@ function check(id, state, expectAll, label, mustFailName) {
   return res;
 }
 
-// 01
-const p01 = { answers: { i1: 'ConnectionFactory', i2: 'Connection', i3: 'Channel', host: 'localhost', mc: 'createChannel' }, order: ['b1', 'b2', 'b3', 'b4'] };
-check('p01', p01, true, 'solution');
-check('p01', { ...p01, order: ['b1', 'b3', 'b2', 'b4'] }, false, 'setHost after newConnection', 'host');
-check('p01', { ...p01, order: ['b3', 'b1', 'b2', 'b4'] }, false, 'connection before factory', 'compile');
-check('p01', { ...p01, answers: { ...p01.answers, i3: 'Chanel' } }, false, 'missing import', 'compile');
-check('p01', { ...p01, answers: { ...p01.answers, host: 'rabbitmq' } }, false, 'wrong host', 'Connexion');
-check('p01', { answers: { ...p01.answers, i1: '*' }, order: p01.order }, true, 'wildcard import');
-// 02
-const p02 = { answers: { qn: 'payment.queue', m: 'queueDeclare', d: 'true', x: 'false', ad: 'false', args: 'null' } };
-check('p02', p02, true, 'solution');
-check('p02', { answers: { ...p02.answers, args: 'Map.of("x-max-length", 10000)' } }, true, 'solution with args');
-check('p02', { answers: { ...p02.answers, d: 'false' } }, false, 'not durable', 'redémarrage');
-check('p02', { answers: { ...p02.answers, x: 'true' } }, false, 'exclusive', 'second service');
-check('p02', { answers: { ...p02.answers, ad: 'true' } }, false, 'autoDelete', 'dernier consumer');
-check('p02', { answers: { ...p02.answers, m: 'declareQueue' } }, false, 'wrong method');
-// 03
-const p03 = { answers: { msg: 'Commande #1001 validée : 450 €', gb: 'getBytes', cs: 'UTF_8', pub: 'basicPublish', ex: '', rk: 'payment.queue' } };
-check('p03', p03, true, 'solution');
-check('p03', { answers: { ...p03.answers, cs: 'ISO_8859_1' } }, false, 'latin-1', 'UTF-8');
-check('p03', { answers: { ...p03.answers, ex: 'payment.queue' } }, false, 'queue name as exchange', 'accepte');
-check('p03', { answers: { ...p03.answers, rk: 'payment' } }, false, 'wrong routing key', 'arrive');
+// 01, 02, 03 and 05b are question parts: the correct answers pass, any wrong answer fails that question only.
+for (const id of ['p01', 'p02', 'p03', 'p05b']) {
+  const ex = EX[id]; const good = {};
+  for (const q of ex.questions) good[q.id] = Array.isArray(q.answer) ? q.answer.slice() : q.answer;
+  check(id, { answers: good }, true, 'all answers right');
+  ex.questions.forEach((q, i) => {
+    const bad = { ...good, [q.id]: Array.isArray(q.answer) ? [q.answer[0]] : (q.answer + 1) % q.options.length };
+    const res = check(id, { answers: bad }, false, `wrong answer to Q${i + 1}`, `Question ${i + 1}`);
+    if (res.filter(r => !r.ok).length !== 1) { fails++; console.log('FAIL  only one question should fail'); }
+  });
+  check(id, { answers: {} }, false, 'no answers', 'Question 1');
+  if (!ex.questions.every(q => q.why && q.options.length >= 2)) { fails++; console.log('FAIL  ' + id + ' question without explanation'); }
+}
 // 04
 const p04 = { answers: { gb: 'getBody', cs: 'UTF_8', bc: 'basicConsume', q: 'payment.queue' } };
 check('p04', p04, true, 'solution');
@@ -55,12 +46,6 @@ check('p05', { model: { ...goodModel, bindings: goodModel.bindings.map(b => b.q 
 check('p05', { model: { ...goodModel, exchanges: [{ name: 'orders.exchange', type: 'direct', durable: true }] } }, false, 'direct exchange', 'Notification');
 check('p05', { model: { ...goodModel, consumers: { ...goodModel.consumers, InventoryConsumer: 'payment.queue' } } }, false, 'shared queue', 'Inventory');
 check('p05', { model: { ...goodModel, exchanges: [{ name: 'orders.exchange', type: 'fanout', durable: true }] } }, false, 'fanout', 'Payment');
-// 05b
-const p05b = { answers: { t1: 'DIRECT', k1: 'error', t2: 'FANOUT', k2: '', k3: 'x', k4: 'order.eu.#', k5: 'all' } };
-check('p05b', p05b, true, 'solution');
-check('p05b', { answers: { ...p05b.answers, k4: 'order.eu.*' } }, false, 'topic *', 'Topic');
-check('p05b', { answers: { ...p05b.answers, k5: 'any' } }, false, 'headers any', 'Headers');
-check('p05b', { answers: { ...p05b.answers, t2: 'DIRECT' } }, false, 'fanout as direct', 'Fanout');
 // 06
 const sol06 = RL.P06_CODE.replace('// TODO 2: confirm the message', 'channel.basicAck(deliveryTag, false);').replace('// TODO 3: refuse the message without putting it back in the queue', 'channel.basicReject(deliveryTag, false);').replace('"payment.queue", true,', '"payment.queue", false,');
 check('p06', { code: sol06 }, true, 'solution (reject)');

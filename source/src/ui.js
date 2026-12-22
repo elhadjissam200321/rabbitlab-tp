@@ -9,7 +9,14 @@ const short = (label) => { const m = /#\d+/.exec(label || ''); return m ? m[0] :
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const fmtT = (ms) => (ms / 1000).toFixed(1).replace('.', ',') + ' s';
 const MANDATORY = EX.filter(e => e.mandatory).map(e => e.id);
-const STORE = 'rabbitlab-tp-v1';
+const LEVELS = { 1: 'Découverte', 2: 'Compréhension', 3: 'Pratique', 4: 'Expert' };
+const LEVEL_FMT = { 1: 'questions', 2: 'questions et choix', 3: 'code à compléter', 4: 'code complet' };
+const pointsOf = (ex) => ex.id === 'p11' ? 300 : ({ 1: 50, 2: 100, 3: 150, 4: 200 })[ex.level] || 100;
+function partScore(ex) { const st = stOf(ex); if (st.status !== 'done') return 0; return Math.round(pointsOf(ex) * Math.max(0.3, 1 - 0.1 * (st.fails || 0) - 0.15 * (st.hints || 0))); }
+function totalScore() { return EX.reduce((a, e) => a + partScore(e), 0); }
+const MAX_SCORE = EX.reduce((a, e) => a + pointsOf(e), 0);
+const levelTag = (ex) => `Niveau ${ex.level} · ${LEVELS[ex.level]}`;
+const STORE = 'rabbitlab-tp-v2';
 
 /* ================================================================ state */
 function initState(ex) {
@@ -164,6 +171,7 @@ function renderCenter() {
 /* ================================================================ exercise view */
 const FLOW = [['read', 'LIRE'], ['arrange', 'ORDONNER'], ['complete', 'COMPLÉTER'], ['config', 'CONFIGURER'], ['run', 'EXÉCUTER'], ['observe', 'OBSERVER'], ['debug', 'CORRIGER'], ['validate', 'VALIDER']];
 function flowHTML(ex, st) {
+  if (ex.kind === 'quiz') { const k = st.status === 'done' ? null : st.failed ? 'debug' : 'complete'; return `<div class="flow" aria-label="Démarche">${[['read', 'LIRE'], ['complete', 'RÉPONDRE'], ['debug', 'CORRIGER'], ['validate', 'VALIDER']].map(([kk, l]) => `<span class="${kk === k ? 'cur' : st.status === 'done' || kk === 'read' ? 'ok' : 'on'}">${l}</span>`).join('')}</div>`; }
   const applies = { read: true, arrange: ex.kind === 'order', complete: ex.kind !== 'builder', config: ex.kind === 'builder' || !!ex.controls || ['p02', 'p07'].includes(ex.id), run: true, observe: true, debug: true, validate: true };
   const done = { read: true, arrange: st.status !== 'todo', complete: st.status !== 'todo', config: st.status !== 'todo', run: st.runs > 0, observe: st.runs > 0, debug: st.status === 'done', validate: st.status === 'done' };
   let current = st.status === 'done' ? null : st.failed ? 'debug' : st.runs > 0 ? 'validate' : st.status === 'todo' ? FLOW.find(([k]) => k !== 'read' && applies[k])[0] : 'run';
@@ -194,7 +202,8 @@ const API = [
 function renderExercise() {
   const ex = cur(), st = stOf(ex), v = $('#view');
   let ws = '';
-  if (ex.kind === 'order') ws = orderHTML(ex, st);
+  if (ex.kind === 'quiz') ws = quizHTML(ex, st);
+  else if (ex.kind === 'order') ws = orderHTML(ex, st);
   else if (ex.kind === 'blanks') ws = blanksHTML(ex, st);
   else if (ex.kind === 'editor') ws = editorHTML(ex, st);
   else ws = builderHTML(ex, st);
@@ -252,7 +261,7 @@ const TAG_CLASS = { completed: '--completed', in_progress: '--in-progress', avai
 
 function renderTabs() {
   const ex = cur(); const t = $('#tabs'); if (!t) return;
-  t.innerHTML = `<button class="c-tab selected" role="tab" aria-selected="true" tabindex="0">${esc(ex.file === 'Projet complet' ? 'src/main/java/tp/orders/OrderSystem.java' : 'src/main/java/tp/orders/' + ex.file)}</button>`;
+  t.innerHTML = `<button class="c-tab selected" role="tab" aria-selected="true" tabindex="0">${esc(ex.kind === 'quiz' ? `Questions · Partie ${ex.num}` : ex.file === 'Projet complet' ? 'src/main/java/tp/orders/OrderSystem.java' : 'src/main/java/tp/orders/' + ex.file)}</button>`;
 }
 function renderEdbar() {
   const ex = cur(), st = stOf(ex), bar = $('#edbar'); if (!bar) return;
@@ -323,7 +332,7 @@ function renderHints() {
 function renderTests() {
   const ex = cur(), st = stOf(ex), box = $('#tout'); if (!box) return;
   const r = st.results;
-  if (!r) { box.innerHTML = `<div class="c-test-run"><div class="rl rl-empty">${img(IC.run)}<p>Cliquez sur <strong>Lancer les tests</strong> (Ctrl+Entrée). Votre code est relancé dans un broker simulé neuf, puis son comportement est vérifié.</p></div></div>`; return; }
+  if (!r) { box.innerHTML = `<div class="c-test-run"><div class="rl rl-empty">${img(IC.run)}<p>${ex.kind === 'quiz' ? 'Répondez aux questions puis cliquez sur <strong>Lancer les tests</strong> (Ctrl+Entrée).' : 'Cliquez sur <strong>Lancer les tests</strong> (Ctrl+Entrée). Votre code est relancé dans un broker simulé neuf, puis son comportement est vérifié.'}</p></div></div>`; return; }
   const ok = r.filter(x => x.ok), ko = r.filter(x => !x.ok && !x.skip), sk = r.filter(x => !x.ok && x.skip), all = r.every(x => x.ok);
   const item = (t) => { const i = r.indexOf(t) + 1, cls = t.ok ? 'pass' : t.skip ? 'error' : 'fail';
     return `<details class="c-details c-test-summary ${cls}"${!t.ok && t === (ko[0] || sk[0]) ? ' open' : ''}><summary class="--summary"><div class="--summary-inner"><div class="--status"><div class="--dot"></div><span>${t.ok ? 'Réussi' : t.skip ? 'Non exécuté' : 'Échec'}</span></div><div class="--summary-details"><div class="--summary-idx">Test ${i}</div><div class="--summary-name">${esc(t.name)}</div></div>${img(IC.chevR, '--closed-icon')}${img(IC.chevD, '--open-icon')}</div></summary>
@@ -333,7 +342,7 @@ function renderTests() {
     <div class="progress ${all ? 'passed' : 'failed'}"><div class="bar" style="width:${Math.round(100 * ok.length / r.length)}%"></div></div>
     <div class="summary-status ${all ? 'passed' : 'failed'}" role="status"><span class="--dot"></span>${all ? 'Tous les tests sont réussis' : `${ko.length + sk.length} test${ko.length + sk.length > 1 ? 's' : ''} en échec`}</div>
     ${all ? `<div class="success-box"><img alt="" class="c-icon" src="${IC.balloons}"><div class="content"><h3>Bravo ! Vous avez résolu l'exercice.</h3><p>Vous pouvez encore améliorer votre code ou, si c'est terminé, soumettre la partie pour l'intégrer au projet et passer à la suite.</p><div class="submit-btn"><button type="button" class="btn-primary btn-s" id="v-submit"><span>Soumettre</span></button></div></div></div>`
-      : `<p class="rl rl-attempt">${ok.length}/${r.length} tests réussis · tentative n° ${st.attempts}. Lisez le premier échec, exécutez votre code pour observer le broker, corrigez, puis relancez les tests.</p>`}
+      : `<p class="rl rl-attempt">${ok.length}/${r.length} tests réussis · tentative n° ${st.attempts}. ${ex.kind === 'quiz' ? 'Les questions en rouge sont à revoir : relisez la piste, changez votre réponse, puis relancez les tests.' : 'Lisez le premier échec, exécutez votre code pour observer le broker, corrigez, puis relancez les tests.'}</p>`}
     <div class="tests-grouped-by-status">
       ${group(ko, `${ko.length} test${ko.length > 1 ? 's' : ''} en échec`, IC.failed, true)}
       ${group(sk, `${sk.length} test${sk.length > 1 ? 's' : ''} non exécuté${sk.length > 1 ? 's' : ''}`, IC.failed, !ko.length)}
@@ -345,6 +354,27 @@ function renderVerdict() { renderTests(); }
 
 
 /* ---------------- blanks */
+function quizHTML(ex, st) {
+  const res = st.results || [];
+  return `<div class="quiz"><div class="quiz-head">${esc(levelTag(ex))} · ${ex.questions.length} questions · ${pointsOf(ex)} points</div>${ex.questions.map((q, i) => {
+    const r = res[i], a = st.answers[q.id];
+    const cls = r ? (r.ok ? 'ok' : 'ko') : '';
+    const opts = q.options.map((o, k) => { const on = q.type === 'multi' ? Array.isArray(a) && a.includes(k) : a !== undefined && a !== '' && Number(a) === k;
+      return `<label class="qopt${on ? ' on' : ''}"><input type="${q.type === 'multi' ? 'checkbox' : 'radio'}" name="${esc(q.id)}" value="${k}"${on ? ' checked' : ''}${st.status === 'done' ? ' disabled' : ''}><span>${esc(o)}</span></label>`; }).join('');
+    return `<div class="qcard ${cls}" data-q="${esc(q.id)}"><div class="qnum">${i + 1}</div><div class="qbody"><p class="qp">${esc(q.prompt)}${q.type === 'multi' ? ' <em>(plusieurs réponses)</em>' : ''}</p>
+      ${q.code ? `<pre class="qcode"><code>${q.code.split('\n').map(hl).join('\n')}</code></pre>` : ''}<div class="qopts">${opts}</div>
+      ${r ? `<p class="qfb">${r.ok ? '✓ ' + esc(q.why) : '✗ ' + esc(r.msg)}</p>` : ''}</div></div>`;
+  }).join('')}<p class="quiz-foot">Répondez à toutes les questions puis cliquez sur « Lancer les tests ». Chaque tentative échouée et chaque indice réduisent les points de la partie.</p></div>`;
+}
+function bindQuiz(ex, st) {
+  for (const inp of $$('.qcard input', $('#view'))) inp.addEventListener('change', () => {
+    const q = ex.questions.find(x => x.id === inp.name); if (!q) return;
+    if (q.type === 'multi') st.answers[q.id] = $$(`.qcard[data-q="${q.id}"] input:checked`, $('#view')).map(x => +x.value);
+    else st.answers[q.id] = +inp.value;
+    for (const l of $$(`.qcard[data-q="${q.id}"] .qopt`, $('#view'))) l.classList.toggle('on', l.querySelector('input').checked);
+    touch(ex);
+  });
+}
 function blanksHTML(ex, st) {
   const rows = []; let n = 0, ctxRun = [];
   const flush = () => {
@@ -517,7 +547,8 @@ function bindBuilder(ex, st) {
 function bindWorkspace(ex, st) {
   const v = $('#view');
   for (const f of $$('[data-fold]', v)) f.onclick = () => { const box = f.nextElementSibling; box.hidden = !box.hidden; f.textContent = (box.hidden ? '▸' : '▾') + f.textContent.slice(1); };
-  if (ex.kind === 'order') { bindBlanks(v, ex); bindOrder(ex, st); }
+  if (ex.kind === 'quiz') bindQuiz(ex, st);
+  else if (ex.kind === 'order') { bindBlanks(v, ex); bindOrder(ex, st); }
   else if (ex.kind === 'blanks') bindBlanks(v, ex);
   else if (ex.kind === 'editor') bindEditor(ex, st);
   else bindBuilder(ex, st);
@@ -611,6 +642,7 @@ function doTests() {
   track(ok ? 'validée' : 'tests', ex.id, `${results.filter(r => r.ok).length}/${results.length} tests réussis` + (ok ? '' : ' ; 1er échec : ' + ((results.find(r => !r.ok) || {}).name || '')));
   save();
   save(); renderParts(); renderCrumb();
+  if (ex.kind === 'quiz') renderCenter();
   renderPanel(); setPanel('results'); revealPanel();
   if (ok && MANDATORY.every(id => S.ex[id].status === 'done') && ex.mandatory) toast('Parcours obligatoire terminé : le projet et le rapport sont disponibles dans « Livrables ».');
 }
@@ -959,9 +991,8 @@ function welcome() {
   const ov = document.createElement('div'); ov.className = 'overlay';
   ov.innerHTML = `<div class="modal narrow" role="dialog" aria-label="Bienvenue"><header><h2>TP RabbitMQ : système distribué de gestion des commandes</h2></header><div class="body">
     <p>Vous allez construire, pas à pas, le système de commandes d'une boutique : un <b>Order Producer</b>, un broker RabbitMQ et trois services consommateurs (<b>Payment</b>, <b>Inventory</b>, <b>Notification</b>).</p>
-    <p>Chaque partie suit la même démarche :</p>
-    <div class="steps-demo"><span>LIRE</span><span>ORDONNER</span><span>COMPLÉTER</span><span>CONFIGURER</span><span>EXÉCUTER</span><span>OBSERVER</span><span>CORRIGER</span><span>VALIDER</span></div>
-    <p>Le parcours obligatoire (parties 01 à 06 et 11) prend environ 30 minutes ; les parties 05+ et 07 à 10 sont des extensions.</p>
+    <div class="steps-demo"><span>1 · DÉCOUVERTE</span><span>2 · COMPRÉHENSION</span><span>3 · PRATIQUE</span><span>4 · EXPERT</span></div>
+    <p>12 parties en 4 niveaux, de plus en plus difficiles : <b>1. Découverte</b> (questions), <b>2. Compréhension</b> (lire du code, choisir), <b>3. Pratique</b> (compléter du code), <b>4. Expert</b> (code complet). Chaque partie débloque la suivante.</p><p>Chaque partie rapporte des points ; les tests échoués et les indices en retirent. À égalité, le plus rapide l'emporte.</p>
     <p class="note">L'exécution est simulée dans le navigateur : aucun broker réel, aucune connexion réseau. À la fin, vous obtenez un projet Java à tester sur un vrai RabbitMQ.</p>
     ${ONLINE ? '<p class="note">Version en ligne : votre nom et votre progression (parties, tests, indices) sont transmis à l\'enseignant pour le suivi de l\'atelier.</p>' : ''}
     <label class="f" for="w-name">Nom et prénom (obligatoire, apparaît dans le rapport)</label><input class="f" id="w-name" autocomplete="name" placeholder="ex. : Amina El Idrissi">
@@ -1090,16 +1121,16 @@ const TRACK_ICON = (s) => `<svg width="${s}" height="${s}" viewBox="0 0 64 64" a
 
 const statusOf = (ex) => { const st = stOf(ex); if (st.status === 'done') return 'completed'; if (isLocked(ex)) return 'locked'; if (st.status === 'progress') return 'in_progress'; return 'available'; };
 const STATUS_FR = { completed: 'Terminé', in_progress: 'En cours', available: 'Disponible', locked: 'Verrouillé' };
-function isLocked(ex) { return ex.id !== 'p01' && stOf(EX[0]).status !== 'done'; }
+function isLocked(ex) { const i = EX.indexOf(ex); return i > 0 && stOf(EX[i - 1]).status !== 'done'; }
 function errorsTotal() { return EX.reduce((a, e) => a + (stOf(e).fails || 0), 0); }
 function hintsTotal() { return EX.reduce((a, e) => a + (stOf(e).hints || 0), 0); }
 const TROPHIES = [
-  { id: 'beginner', name: 'Débutant', metal: '#c98a4b', light: '#f6e3cf', criteria: 'Terminer le parcours obligatoire (parties 01 à 06 et 11), quel que soit le nombre d\'erreurs.',
-    ok: () => MANDATORY.every(id => S.ex[id].status === 'done') },
-  { id: 'intermediate', name: 'Intermédiaire', metal: '#8d99ab', light: '#e7ebf1', criteria: 'Terminer le parcours obligatoire avec 8 tests échoués au maximum.',
-    ok: () => MANDATORY.every(id => S.ex[id].status === 'done') && errorsTotal() <= 8 },
-  { id: 'pro', name: 'Pro', metal: '#d9a514', light: '#fbefc4', criteria: 'Terminer toutes les parties, extensions comprises, avec 4 tests échoués au maximum.',
-    ok: () => EX.every(e => stOf(e).status === 'done') && errorsTotal() <= 4 }
+  { id: 'beginner', name: 'Débutant', metal: '#c98a4b', light: '#f6e3cf', criteria: 'Terminer les niveaux 1 et 2 (parties 01 à 05+).',
+    ok: () => EX.filter(e => e.level <= 2).every(e => stOf(e).status === 'done') },
+  { id: 'intermediate', name: 'Intermédiaire', metal: '#8d99ab', light: '#e7ebf1', criteria: 'Terminer le niveau 3 (parties 06 à 09).',
+    ok: () => EX.filter(e => e.level <= 3).every(e => stOf(e).status === 'done') },
+  { id: 'pro', name: 'Pro', metal: '#d9a514', light: '#fbefc4', criteria: 'Réussir l’incident final (partie 11) du premier coup, sans indice.',
+    ok: () => { const st = S.ex.p11; return st && st.status === 'done' && st.attempts === 1 && !st.hints && EX.every(e => stOf(e).status === 'done'); } }
 ];
 const trophySVG = (t, on) => `<svg viewBox="0 0 120 110" class="tsvg" aria-hidden="true"><g fill="${on ? t.light : '#f1f2f5'}" stroke="${on ? t.metal : '#d7dae0'}" stroke-width="3" stroke-linejoin="round">
   <path d="M38 18h44v22c0 14-10 24-22 24S38 54 38 40z"/><path d="M38 24H24c0 14 6 22 16 24M82 24h14c0 14-6 22-16 24" fill="none"/><path d="M54 64h12v14H54z"/><rect x="40" y="78" width="40" height="10" rx="3"/><rect x="34" y="88" width="52" height="10" rx="3"/></g>
@@ -1114,7 +1145,7 @@ function route() {
   document.body.className = 'theme-light user-signed_in' + (editor ? ' namespace-tracks controller-exercises action-edit editor-mode' : ' namespace-tracks controller-tracks action-show');
   if (m && EX.some(e => e.id === m[2])) {
     const ex = EX.find(e => e.id === m[2]);
-    if (isLocked(ex)) { toast('Terminez d\'abord la partie 01 pour débloquer les autres exercices.'); go('#/ex/p01'); return; }
+    if (isLocked(ex)) { const prev = EX[EX.indexOf(ex) - 1]; toast(`Réussissez d'abord la partie ${prev.num} (${prev.title}) pour débloquer celle-ci.`); go('#/ex/' + (EX.find(e => !isLocked(e) && stOf(e).status !== 'done') || prev).id); return; }
     if (editor) return openEditor(ex.id);
     return renderExPage(ex);
   }
@@ -1130,7 +1161,7 @@ function siteHeader(sec) {
     <a class="exercism-link xl:block" href="#/"><img alt="RabbitLab" class="c-icon wordmark" src="${WORDMARK_URI}"><img alt="RabbitLab" class="c-icon face" src="${FACE_URI}"></a>
     <nav class="signed-in" role="navigation"><ul>${nav.map(([k, l, href]) => `<li class="nav-element${k === sec ? ' current' : ''}"><a class="nav-element-link nav-element-focusable" href="${href}"><span class="nav-element-label">${l}</span></a></li>`).join('')}</ul></nav>
     <div class="user-section">
-      <span class="rl-stat" title="Parcours obligatoire">${n}/${MANDATORY.length} obligatoires</span>
+      <span class="rl-stat" title="Parties validées">${n}/${MANDATORY.length} parties</span><span class="rl-stat" title="Score : chaque partie rapporte des points, réduits par les tests échoués et les indices">★ <strong>${totalScore()}</strong> pts</span>
       <span class="rl-stat">⏱ <strong id="st-time">00:00</strong></span>
       <button type="button" class="btn-secondary btn-s" id="h-deliv">${img(IC.download)}<span>Livrables</span></button>
       <div class="c-avatar" style="background-image:url(&quot;${avatarURI(ini)}&quot;)" title="${esc(S.name || 'Étudiant')}"></div>
@@ -1142,7 +1173,7 @@ function trackHeader(tab) {
     <div class="flex items-center relative lg:static">
       <img alt="RabbitMQ" class="c-track-icon me-16 lg:me-20" src="${TRACK_URI}">
       <div class="flex flex-col md:flex-row md:items-center"><div class="text-h1 md:me-24">RabbitMQ</div>
-        <div class="students hidden lg:flex items-center">${img(IC.students)}<span>${EX.length} exercices · ${MANDATORY.length} obligatoires</span></div>
+        <div class="students hidden lg:flex items-center">${img(IC.students)}<span>${EX.length} parties · 4 niveaux · ${MAX_SCORE} points</span></div>
         <div class="tags lg:hidden mt-8"><div class="c-tag --practice-mode --compact">${img(IC.practice)}<span>Mode TP</span></div></div></div>
     </div>
     <div class="tabs overflow-x-auto">${tabs.map(([k, l, href, ic]) => `<a class="c-tab-2${k === tab ? ' selected' : ''}" href="${href}">${img(ic)}<span>${l}</span></a>`).join('')}</div>
@@ -1169,7 +1200,7 @@ function renderTrack(tab) {
         <div class="stats-boxes">${[['completed', counts.completed > 1 ? 'Exercices terminés' : 'Exercice terminé'], ['in_progress', 'Exercices en cours'], ['available', counts.available > 1 ? 'Exercices disponibles' : 'Exercice disponible']].map(([s, l]) => `<a class="stats-box" href="#/practice?s=${s}"><div class="info"><div class="count">${counts[s]}</div><h3>${l}</h3><div class="icons">${groups(s).slice(0, 5).map(e => `<img alt="${esc(e.title)}" class="c-icon c-exercise-icon" src="${exIconURI(e)}">`).join('')}</div></div>${img(IC.chevR, 'action-icon')}</a>`).join('')}</div>
         <section class="trophy-cabinet" id="trophy-cabinet">
           <h2 class="text-h4 mb-2 text-center">Vitrine des trophées RabbitMQ</h2>
-          <p class="text-p-base text-textColor6 mb-20 text-center">Le niveau dépend de ce que vous terminez et du nombre de tests échoués (actuellement <strong>${errorsTotal()}</strong>).</p>
+          <p class="text-p-base text-textColor6 mb-20 text-center">Votre score : <strong>${totalScore()}</strong> / ${MAX_SCORE} points. Chaque test échoué et chaque indice réduisent les points de la partie.</p>
           <div class="c-react-component c-react-wrapper-track-trophies"><div class="trophies rl-trophies">${TROPHIES.map(t => { const on = t.ok(); return `<div class="trophy ${on ? 'acquired' : 'not-acquired'}" title="${esc(t.criteria)}"><div class="icon"><img alt="" width="128" height="128" class="c-icon" src="${trophyURI(t, true)}"></div><div class="title">${on ? t.name : 'Verrouillé · ' + t.name}</div></div>`; }).join('')}</div></div>
           <ul class="text-p-base list-disc ml-20 mt-20 rl-crit">${TROPHIES.map(t => `<li class="mb-2"><strong>${t.name} :</strong> ${esc(t.criteria)}</li>`).join('')}</ul>
         </section>
@@ -1187,10 +1218,10 @@ function renderTrack(tab) {
   } else if (tab === 'practice') {
     const q = new URLSearchParams((location.hash.split('?')[1]) || ''); const filt = q.get('s') || 'all';
     const tabBtn = (k, l, n) => `<a href="#/practice${k === 'all' ? '' : '?s=' + k}" class="c-tab${filt === k ? ' selected' : ''}">${k === 'all' ? '' : `<div class="c-ed ${ED_CLASS[k]}"></div>`}<span data-text="${l}">${l}</span><div class="count">${n}</div></a>`;
-    const widget = (e) => { const s = statusOf(e); return `<a class="c-exercise-widget --${s === 'completed' ? 'completed' : s === 'in_progress' ? 'started' : s} --interactive" href="#/ex/${e.id}" data-title="${esc((e.title + ' ' + e.num).toLowerCase())}"><img alt="" class="c-icon c-exercise-icon" src="${exIconURI(e)}"><div class="--info"><div class="--title">${esc(e.title)}</div><div class="--data"><div class="c-exercise-status-tag ${TAG_CLASS[s]} --small">${STATUS_FR[s]}</div><div class="c-exercise-type-tag ${e.mandatory ? '--tutorial' : '--concept'} --small">${e.mandatory ? 'Obligatoire' : 'Extension'}</div></div><div class="--blurb">Partie ${e.num} · ${esc((LESSONS[e.id] || {}).blurb || '')}</div></div></a>`; };
+    const widget = (e) => { const s = statusOf(e); return `<a class="c-exercise-widget --${s === 'completed' ? 'completed' : s === 'in_progress' ? 'started' : s} --interactive" href="#/ex/${e.id}" data-title="${esc((e.title + ' ' + e.num).toLowerCase())}"><img alt="" class="c-icon c-exercise-icon" src="${exIconURI(e)}"><div class="--info"><div class="--title">${esc(e.title)}</div><div class="--data"><div class="c-exercise-status-tag ${TAG_CLASS[s]} --small">${STATUS_FR[s]}</div><div class="c-exercise-type-tag ${e.level >= 3 ? '--concept' : '--tutorial'} --small">${esc(levelTag(e))}</div></div><div class="--blurb">Partie ${e.num} · ${esc((LESSONS[e.id] || {}).blurb || '')}</div></div></a>`; };
     main = `<article class="content"><header class="page-header"><div class="lg-container container flex-col sm:flex-row">
         <img alt="" class="c-icon graphic mb-16 md:mb-0" src="${TRACK_URI}">
-        <div class="info text-center sm:text-start"><h1>Les exercices RabbitMQ</h1><p>Un seul projet fil rouge : le système de commandes d'une boutique. Terminez la partie 01 pour débloquer la suite.</p></div></div></header>
+        <div class="info text-center sm:text-start"><h1>Les exercices RabbitMQ</h1><p>Un seul projet fil rouge : le système de commandes d'une boutique. 4 niveaux, du plus simple au plus difficile : chaque partie réussie débloque la suivante.</p></div></div></header>
       <section class="exercises"><div class="c-react-component c-react-wrapper-student-exercise-list"><div class="lg-container container">
         <div class="c-search-bar"><input class="--search" placeholder="Rechercher par titre" type="text" id="ex-search"></div>
         <div class="tabs">${tabBtn('all', 'Tous les exercices', EX.length)}${tabBtn('completed', 'Terminés', counts.completed)}${tabBtn('in_progress', 'En cours', counts.in_progress)}${tabBtn('available', 'Disponibles', counts.available)}${tabBtn('locked', 'Verrouillés', counts.locked)}</div>
@@ -1241,7 +1272,7 @@ function renderExPage(ex) {
       <div class="flex"><div class="content lg-container container flex items-center relative">
         <img alt="${esc(ex.title)}" class="c-icon c-exercise-icon self-start md:self-center" src="${exIconURI(ex)}">
         <div class="flex-grow flex flex-col md:flex-row"><div class="info"><h1>${esc(ex.title)} ${s === 'completed' ? img(IC.check, '', 'Exercice terminé') : ''}</h1>
-          <div class="tags mb-16 lg:mb-0"><div class="c-exercise-status-tag ${TAG_CLASS[s]}">${STATUS_FR[s]}</div><div class="c-exercise-type-tag ${ex.mandatory ? '--tutorial' : '--concept'}">${ex.mandatory ? 'Exercice obligatoire' : 'Extension'} · Partie ${ex.num} · ≈ ${ex.minutes} min</div></div></div></div></div></div>
+          <div class="tags mb-16 lg:mb-0"><div class="c-exercise-status-tag ${TAG_CLASS[s]}">${STATUS_FR[s]}</div><div class="c-exercise-type-tag ${ex.level >= 3 ? '--concept' : '--tutorial'}">${esc(levelTag(ex))} · ${LEVEL_FMT[ex.level]} · ${pointsOf(ex)} pts · ≈ ${ex.minutes} min</div></div></div></div></div></div>
       <div class="lg-container navbar"><div class="tabs"><a class="c-tab selected" href="#/ex/${ex.id}">${img(IC.overview)}<span data-text="Aperçu">Aperçu</span></a></div>
         <div class="c-combo-button"><a class="--primary-segment" href="#/edit/${ex.id}">Ouvrir dans l'éditeur</a></div></div>
     </header>
@@ -1321,7 +1352,7 @@ function summary() {
   return { sid: S.sid, name: S.name || '', started: S.started || 0, now: Date.now(), current: S.current, page: location.hash || '#/',
     mandatoryDone: MANDATORY.filter(id => S.ex[id].status === 'done').length, mandatoryTotal: MANDATORY.length,
     extDone: EX.filter(e => !e.mandatory && S.ex[e.id].status === 'done').length, extTotal: EX.filter(e => !e.mandatory).length,
-    errors: errorsTotal(), trophies: TROPHIES.filter(t => t.ok()).map(t => t.name), visible: document.visibilityState === 'visible',
+    errors: errorsTotal(), score: totalScore(), trophies: TROPHIES.filter(t => t.ok()).map(t => t.name), visible: document.visibilityState === 'visible',
     parts, activity: (S.activity || []).slice(-150) };
 }
 function sync() {

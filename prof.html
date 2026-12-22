@@ -84,6 +84,11 @@ tr:hover td { background: #faf9ff; cursor: pointer; }
 .login input { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; }
 .msg { color: var(--bad); font-size: 13px; min-height: 18px; }
 .banner { background: var(--warnbg); color: #7a5600; border: 1px solid #f0dca0; border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; }
+.podium { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.pod { border: 1px solid var(--line); border-radius: 12px; padding: 14px; cursor: pointer; text-align: center; }
+.pod.p1 { border-color: #e9c46a; background: #fffaf0; } .pod.p2 { background: #f7f8fb; } .pod.p3 { background: #fdf6f1; }
+.pod .m { font-size: 30px; line-height: 1; } .pod b { display: block; margin: 6px 0 2px; font-size: 15px; }
+.pod .sc { font-size: 22px; font-weight: 700; } .pod .sc span { font-size: 12px; color: var(--muted); font-weight: 500; } .pod .w { color: var(--muted); font-size: 12px; margin-top: 4px; }
 @media (max-width: 1100px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } .grid2 { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 600px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } main, .top .in { padding-left: 14px; padding-right: 14px; } .parts .row { grid-template-columns: 120px minmax(0, 1fr) 50px; } }
 </style>
@@ -93,15 +98,23 @@ tr:hover td { background: #faf9ff; cursor: pointer; }
 <div id="app"></div>
 <script>
 'use strict';
+// [id, numéro, titre, niveau, points] : même barème que l'atelier
 const PARTS = [
-  ['p01', '01', 'Connexion', 1], ['p02', '02', 'Création des queues', 1], ['p03', '03', "Publication d'un message", 1], ['p04', '04', 'Consommation', 1],
-  ['p05', '05', 'Exchanges et bindings', 1], ['p05b', '05+', "Types d'exchanges", 0], ['p06', '06', 'ACK et NACK', 1], ['p07', '07', 'Durabilité et persistance', 0],
-  ['p08', '08', 'Work queues et prefetch', 0], ['p09', '09', 'Publisher confirms', 0], ['p10', '10', 'Retry, DLX et DLQ', 0], ['p11', '11', 'Incident final', 1]];
+  ['p01', '01', 'Connexion', 1, 50], ['p02', '02', 'Création des queues', 1, 50], ['p03', '03', "Publication d'un message", 2, 100], ['p04', '04', 'Consommation', 2, 100],
+  ['p05', '05', 'Exchanges et bindings', 2, 100], ['p05b', '05+', "Types d'exchanges", 2, 100], ['p06', '06', 'ACK et NACK', 3, 150], ['p07', '07', 'Durabilité et persistance', 3, 150],
+  ['p08', '08', 'Work queues et prefetch', 3, 150], ['p09', '09', 'Publisher confirms', 3, 150], ['p10', '10', 'Retry, DLX et DLQ', 4, 200], ['p11', '11', 'Incident final', 4, 300]];
+const LEVELS = { 1: 'Découverte', 2: 'Compréhension', 3: 'Pratique', 4: 'Expert' };
+const MAX = PARTS.reduce((a, p) => a + p[4], 0);
+function score(s) { let t = 0; for (const [id, , , , pts] of PARTS) { const p = (s.parts || {})[id]; if (p && p.s === 'done') t += Math.round(pts * Math.max(0.3, 1 - 0.1 * (p.f || 0) - 0.15 * (p.h || 0))); } return t; }
+function lastDone(s) { let m = 0; for (const k in s.parts || {}) m = Math.max(m, s.parts[k].d || 0); return m; }
+function elapsed(s) { const d = lastDone(s); return d && s.started ? d - s.started : Infinity; }
+function isPro(s) { const p = (s.parts || {}).p11; return !!(p && p.s === 'done' && p.a === 1 && !p.h); }
+function ranked() { return data.slice().sort((a, b) => score(b) - score(a) || elapsed(a) - elapsed(b) || String(a.name).localeCompare(String(b.name))); }
 const PN = Object.fromEntries(PARTS.map(p => [p[0], p]));
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let KEY = sessionStorage.getItem('rl-prof-key') || '';
-let data = [], serverNow = Date.now(), skew = 0, filter = 'all', q = '', sortK = 'name', sortAsc = true, openSid = null, timer = 0, lastOk = 0, lastErr = '';
+let data = [], serverNow = Date.now(), skew = 0, filter = 'all', q = '', sortK = 'rank', sortAsc = true, openSid = null, timer = 0, lastOk = 0, lastErr = '';
 
 function ago(t) { if (!t) return '—'; const s = Math.max(0, Math.round((Date.now() + skew - t) / 1000)); if (s < 60) return `il y a ${s} s`; const m = Math.round(s / 60); if (m < 60) return `il y a ${m} min`; const h = Math.floor(m / 60); return `il y a ${h} h ${String(m % 60).padStart(2, '0')}`; }
 function hm(t) { return t ? new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '—'; }
@@ -110,7 +123,7 @@ function state(s) { const age = Date.now() + skew - s.seen; if (age < 70000 && s
 function stLabel(k) { return { on: 'en ligne', idle: 'inactif', off: 'hors ligne' }[k]; }
 function curPart(s) { return s.parts && s.parts[s.current] || {}; }
 function struggling(s) { const p = curPart(s); return p.s !== 'done' && (p.f || 0) >= 3; }
-function finished(s) { return s.mandatoryTotal && s.mandatoryDone >= s.mandatoryTotal; }
+function finished(s) { return PARTS.every(([id]) => s.parts && s.parts[id] && s.parts[id].s === 'done'); }
 function totals(s) { let a = 0, f = 0, h = 0, r = 0; for (const k in s.parts || {}) { const p = s.parts[k]; a += p.a || 0; f += p.f || 0; h += p.h || 0; r += p.r || 0; } return { a, f, h, r }; }
 function lastAct(s) { const a = s.activity || []; return a[a.length - 1]; }
 function actText(a) { if (!a) return '—'; const p = a.part && PN[a.part] ? `Partie ${PN[a.part][1]} · ` : ''; return p + (a.detail || a.type); }
@@ -147,6 +160,7 @@ function mainView() {
     <div class="grid2"><div class="card parts"><h2>Avancement par partie</h2><div id="parts"></div>
       <div class="legend"><span><i style="background:var(--ok)"></i>validée</span><span><i style="background:#9ec2ef"></i>commencée</span><span><i style="background:var(--prim)"></i>étudiants sur cette partie maintenant</span></div></div>
       <div class="card"><h2>Activité récente</h2><ul class="feed" id="feed"></ul></div></div>
+    <div class="card" style="margin-top:16px"><h2>Classement : points, puis temps pour finir (à égalité, le plus rapide gagne)</h2><div id="podium"></div></div>
     <div class="toolbar"><input id="q" placeholder="Rechercher un étudiant…" value="${esc(q)}"><div class="chips" id="chips"></div></div>
     <div class="tablewrap"><table><thead><tr id="th"></tr></thead><tbody id="tb"></tbody></table></div></main>
     <div class="scrim" id="scrim"></div><aside class="drawer" id="drawer" aria-label="Détail de l'étudiant"></aside>`;
@@ -168,7 +182,7 @@ function render() {
   const avg = n ? Math.round(100 * data.reduce((a, s) => a + (s.mandatoryTotal ? s.mandatoryDone / s.mandatoryTotal : 0), 0) / n) : 0;
   const T = data.reduce((a, s) => { const t = totals(s); a.a += t.a; a.h += t.h; return a; }, { a: 0, h: 0 });
   const strug = data.filter(s => struggling(s) && state(s) !== 'off').length;
-  $('#kpis').innerHTML = [[n, 'étudiants'], [on, 'en ligne maintenant'], [fin, 'parcours obligatoire terminé'], [avg + ' %', 'progression moyenne (obligatoire)'], [T.a, 'lancements de tests'], [strug, 'en difficulté (≥ 3 échecs sur la partie en cours)']]
+  $('#kpis').innerHTML = [[n, 'étudiants'], [on, 'en ligne maintenant'], [fin, 'parcours terminé (12/12)'], [data.filter(isPro).length, 'trophée Pro (incident final du premier coup)'], [T.a, 'lancements de tests'], [strug, 'en difficulté (≥ 3 échecs sur la partie en cours)']]
     .map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join('');
   $('#banner').innerHTML = n ? '' : `<div class="banner">Aucun étudiant pour l'instant. Les étudiants apparaissent ici dès qu'ils ouvrent l'atelier en ligne et saisissent leur nom.</div>`;
   // parts
@@ -177,7 +191,7 @@ function render() {
     const prog = data.filter(s => s.parts && s.parts[id] && s.parts[id].s === 'progress').length;
     const here = data.filter(s => s.current === id && state(s) !== 'off').length;
     const W = x => n ? (100 * x / n).toFixed(1) : 0;
-    return `<div class="row"><div><b>${num}</b> ${esc(title)}${m ? '' : ' <span class="tag prim">ext.</span>'}</div>
+    return `<div class="row"><div><b>${num}</b> ${esc(title)} <span class="tag prim">N${m}</span></div>
       <div class="bar" title="${done} validée(s), ${prog} commencée(s)"><i style="width:${W(done)}%;background:var(--ok)"></i><i style="width:${W(prog)}%;background:#9ec2ef"></i></div>
       <div class="n">${done}/${n}${here ? ` · <b style="color:var(--prim)">${here}</b>` : ''}</div></div>`;
   }).join('');
@@ -186,28 +200,32 @@ function render() {
   for (const s of data) for (const a of (s.activity || []).slice(-30)) ev.push({ s, a });
   ev.sort((x, y) => y.a.t - x.a.t);
   $('#feed').innerHTML = ev.slice(0, 40).map(({ s, a }) => `<li><b>${esc(s.name || 'Sans nom')}</b> · ${esc(actText(a))}<div class="w">${hm(a.t)} · ${esc(a.type)}</div></li>`).join('') || '<li class="w">Pas encore d\'activité.</li>';
+  // podium
+  const R = ranked(); const rankOf = new Map(R.map((s, i) => [s.sid, i + 1]));
+  const medal = ['🥇', '🥈', '🥉'];
+  $('#podium').innerHTML = R.length ? `<div class="podium">${R.slice(0, 3).map((s, i) => `<div class="pod p${i + 1}" data-sid="${esc(s.sid)}"><div class="m">${medal[i]}</div><b>${esc(s.name || 'Sans nom')}</b><div class="sc">${score(s)} <span>/ ${MAX} pts</span></div><div class="w">${finished(s) ? 'terminé en ' + dur(elapsed(s)) : `${PARTS.filter(([id]) => s.parts && s.parts[id] && s.parts[id].s === 'done').length}/12 parties`}${isPro(s) ? ' · <span class="tag prim">Pro</span>' : ''}</div></div>`).join('')}</div>` : '<p style="color:var(--muted)">Pas encore de classement.</p>';
+  for (const el of document.querySelectorAll('.pod[data-sid]')) el.onclick = () => openDrawer(el.dataset.sid);
   // chips
   const counts = { all: n, on, strug, fin, off: data.filter(s => state(s) === 'off').length };
   $('#chips').innerHTML = [['all', 'Tous'], ['on', 'En ligne'], ['strug', 'En difficulté'], ['fin', 'Terminé'], ['off', 'Hors ligne']]
     .map(([k, l]) => `<button class="chip ${filter === k ? 'on' : ''}" data-f="${k}">${l} (${counts[k]})</button>`).join('');
   for (const c of document.querySelectorAll('[data-f]')) c.onclick = () => { filter = c.dataset.f; render(); };
   // table
-  const cols = [['name', 'Étudiant'], ['current', 'Partie en cours'], ['mand', 'Obligatoires'], ['ext', 'Extensions'], ['a', 'Tests lancés'], ['f', 'Échecs'], ['h', 'Indices'], ['trophy', 'Trophée'], ['dur', 'Durée'], ['last', 'Dernière action']];
+  const cols = [['rank', 'Rang'], ['name', 'Étudiant'], ['score', 'Score'], ['current', 'Partie en cours'], ['mand', 'Parties'], ['a', 'Tests lancés'], ['f', 'Échecs'], ['h', 'Indices'], ['trophy', 'Trophée'], ['dur', 'Durée'], ['last', 'Dernière action']];
   $('#th').innerHTML = cols.map(([k, l]) => `<th data-k="${k}" class="${sortK === k ? 'sorted' + (sortAsc ? ' asc' : '') : ''}">${l}</th>`).join('');
-  for (const th of document.querySelectorAll('th[data-k]')) th.onclick = () => { if (sortK === th.dataset.k) sortAsc = !sortAsc; else { sortK = th.dataset.k; sortAsc = th.dataset.k === 'name'; } render(); };
+  for (const th of document.querySelectorAll('th[data-k]')) th.onclick = () => { if (sortK === th.dataset.k) sortAsc = !sortAsc; else { sortK = th.dataset.k; sortAsc = ['name', 'rank', 'score'].includes(th.dataset.k); } render(); };
   let rows = data.filter(s => (!q || (s.name || '').toLowerCase().includes(q)) && (filter === 'all' || (filter === 'on' && state(s) === 'on') || (filter === 'strug' && struggling(s)) || (filter === 'fin' && finished(s)) || (filter === 'off' && state(s) === 'off')));
-  const val = s => { const t = totals(s); return { name: (s.name || '').toLowerCase(), current: s.current, mand: s.mandatoryDone, ext: s.extDone, a: t.a, f: t.f, h: t.h, trophy: s.trophies.length, dur: s.seen - s.started, last: (lastAct(s) || {}).t || 0 }[sortK]; };
+  const val = s => { const t = totals(s); return { rank: rankOf.get(s.sid), score: -score(s), name: (s.name || '').toLowerCase(), current: s.current, mand: s.mandatoryDone, ext: s.extDone, a: t.a, f: t.f, h: t.h, trophy: s.trophies.length, dur: s.seen - s.started, last: (lastAct(s) || {}).t || 0 }[sortK]; };
   rows.sort((x, y) => { const a = val(x), b = val(y); return (a > b ? 1 : a < b ? -1 : 0) * (sortAsc ? 1 : -1); });
   $('#tb').innerHTML = rows.map(s => {
     const st = state(s), t = totals(s), p = curPart(s), pn = PN[s.current], la = lastAct(s);
     const curTag = !pn ? '—' : `${pn[1]} · ${esc(pn[2])} ${p.s === 'done' ? '<span class="tag ok">validée</span>' : (p.f || 0) >= 3 ? `<span class="tag bad">${p.f} échecs</span>` : p.a ? `<span class="tag blue">${p.ok || 0}/${p.n || 0}</span>` : ''}`;
     const tro = s.trophies.length ? `<span class="tag ${s.trophies.includes('Pro') ? 'prim' : 'ok'}">${esc(s.trophies[s.trophies.length - 1])}</span>` : '<span class="w" style="color:var(--muted)">—</span>';
-    return `<tr data-sid="${esc(s.sid)}"><td><span class="name"><span class="dot ${st}" title="${stLabel(st)}"></span>${esc(s.name || 'Sans nom')}</span></td>
-      <td>${curTag}</td>
-      <td><span class="pbar"><i style="width:${s.mandatoryTotal ? 100 * s.mandatoryDone / s.mandatoryTotal : 0}%"></i></span>${s.mandatoryDone}/${s.mandatoryTotal}</td>
-      <td class="num">${s.extDone}/${s.extTotal}</td><td class="num">${t.a}</td><td class="num">${t.f}</td><td class="num">${t.h}</td><td>${tro}</td>
+    return `<tr data-sid="${esc(s.sid)}"><td class="num"><b>${rankOf.get(s.sid)}</b></td><td><span class="name"><span class="dot ${st}" title="${stLabel(st)}"></span>${esc(s.name || 'Sans nom')}</span></td>
+      <td class="num"><b>${score(s)}</b></td><td>${curTag}</td>
+      <td><span class="pbar"><i style="width:${100 * PARTS.filter(([id]) => s.parts && s.parts[id] && s.parts[id].s === 'done').length / PARTS.length}%"></i></span>${PARTS.filter(([id]) => s.parts && s.parts[id] && s.parts[id].s === 'done').length}/12</td><td class="num">${t.a}</td><td class="num">${t.f}</td><td class="num">${t.h}</td><td>${tro}</td>
       <td class="num">${dur(s.seen - s.started)}</td><td class="last" title="${esc(actText(la))}">${esc(actText(la))} · ${ago(la ? la.t : s.seen)}</td></tr>`;
-  }).join('') || `<tr><td colspan="10" class="empty">Aucun étudiant ne correspond.</td></tr>`;
+  }).join('') || `<tr><td colspan="11" class="empty">Aucun étudiant ne correspond.</td></tr>`;
   for (const tr of document.querySelectorAll('tr[data-sid]')) tr.onclick = () => openDrawer(tr.dataset.sid);
   if (openSid) openDrawer(openSid, true);
 }
@@ -217,9 +235,9 @@ function openDrawer(sid, keep) {
   openSid = sid; const d = $('#drawer'), st = state(s), t = totals(s);
   d.innerHTML = `<header><span class="dot ${st}"></span><h3>${esc(s.name || 'Sans nom')}</h3><button class="btn" id="dx">Fermer</button></header><div class="body">
     <p style="margin-top:0;color:var(--muted)">${stLabel(st)} · vu ${ago(s.seen)} · commencé à ${hm(s.started)} · durée ${dur(s.seen - s.started)}<br>
-    Obligatoires ${s.mandatoryDone}/${s.mandatoryTotal} · extensions ${s.extDone}/${s.extTotal} · ${t.a} tests lancés, ${t.f} échecs, ${t.h} indices, ${t.r} exécutions${s.trophies.length ? ' · trophée ' + esc(s.trophies.join(', ')) : ''}</p>
+    <b>Score ${score(s)} / ${MAX} pts</b> · rang ${ranked().findIndex(x => x.sid === s.sid) + 1} · ${t.a} tests lancés, ${t.f} échecs, ${t.h} indices, ${t.r} exécutions${s.trophies.length ? ' · trophée ' + esc(s.trophies.join(', ')) : ''}</p>
     <div class="pgrid">${PARTS.map(([id, num, title, m]) => { const p = (s.parts || {})[id] || {}; return `<div class="pc ${p.s || 'todo'} ${s.current === id ? 'cur' : ''}"><b>${num} · ${esc(title)}</b>
-      ${p.s === 'done' ? `<span class="tag ok">validée ${hm(p.d)}</span>` : p.s === 'progress' ? `<span class="tag blue">en cours</span>` : `<span style="color:var(--muted)">${m ? 'non commencée' : 'extension'}</span>`}
+      ${p.s === 'done' ? `<span class="tag ok">validée ${hm(p.d)}</span>` : p.s === 'progress' ? `<span class="tag blue">en cours</span>` : `<span style="color:var(--muted)">non commencée</span>`} <span style="color:var(--muted)">N${m}</span>
       <div style="color:var(--muted);margin-top:3px">${p.a || 0} test(s) · ${p.f || 0} échec(s) · ${p.h || 0} indice(s)${p.n ? ` · dernier : ${p.ok}/${p.n}` : ''}</div></div>`; }).join('')}</div>
     <h3 style="font-size:15px;margin:0 0 8px">Chronologie</h3>
     <ul class="tl">${(s.activity || []).slice().reverse().map(a => `<li class="${esc(a.type)}"><span class="t">${new Date(a.t).toLocaleTimeString('fr-FR')}</span>${esc(actText(a))} <span class="tag prim" style="font-weight:500">${esc(a.type)}</span></li>`).join('') || '<li>Aucune activité.</li>'}</ul></div>`;
@@ -229,8 +247,8 @@ function openDrawer(sid, keep) {
 function closeDrawer() { openSid = null; const d = $('#drawer'); if (d) d.classList.remove('open'); const s = $('#scrim'); if (s) s.classList.remove('on'); }
 
 function exportCSV() {
-  const head = ['Nom', 'Statut', 'Vu', 'Début', 'Durée (min)', 'Partie en cours', 'Obligatoires', 'Extensions', 'Tests lancés', 'Échecs', 'Indices', 'Trophées', ...PARTS.map(p => 'Partie ' + p[1])];
-  const lines = [head].concat(data.map(s => { const t = totals(s); return [s.name, stLabel(state(s)), new Date(s.seen).toLocaleString('fr-FR'), s.started ? new Date(s.started).toLocaleString('fr-FR') : '', Math.round((s.seen - s.started) / 60000), PN[s.current] ? PN[s.current][1] : '', `${s.mandatoryDone}/${s.mandatoryTotal}`, `${s.extDone}/${s.extTotal}`, t.a, t.f, t.h, s.trophies.join(' + '),
+  const head = ['Rang', 'Nom', 'Score', 'Statut', 'Vu', 'Début', 'Durée (min)', 'Partie en cours', 'Parties validées', 'Pro', 'Tests lancés', 'Échecs', 'Indices', 'Trophées', ...PARTS.map(p => 'Partie ' + p[1])];
+  const lines = [head].concat(ranked().map((s, i) => { const t = totals(s); return [i + 1, s.name, score(s), stLabel(state(s)), new Date(s.seen).toLocaleString('fr-FR'), s.started ? new Date(s.started).toLocaleString('fr-FR') : '', Math.round((s.seen - s.started) / 60000), PN[s.current] ? PN[s.current][1] : '', `${PARTS.filter(([id]) => s.parts && s.parts[id] && s.parts[id].s === 'done').length}/12`, isPro(s) ? 'Pro' : '', t.a, t.f, t.h, s.trophies.join(' + '),
     ...PARTS.map(([id]) => { const p = (s.parts || {})[id] || {}; return p.s === 'done' ? 'validée' : p.s === 'progress' ? `en cours (${p.a || 0} tests)` : ''; })]; }));
   const csv = '\ufeff' + lines.map(r => r.map(v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`).join(';')).join('\r\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));

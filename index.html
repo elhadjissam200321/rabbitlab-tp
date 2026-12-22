@@ -814,6 +814,26 @@ body.editor-mode #page-editor .c-split-pane { flex: 1; min-height: 0; }
   #page-editor .c-split-pane .--split-lhs, #page-editor .c-split-pane .--split-lhs .--tab-panel { overflow: visible; }
   #page-editor .c-split-pane .--split-lhs { position: relative; }
 }
+/* quiz (niveaux 1 et 2) */
+.quiz { padding: 18px 20px 28px; max-width: 860px; font-family: var(--body-font, Poppins, sans-serif); color: #130b43; }
+.quiz-head { display: inline-block; background: #f0eefd; color: #604fcd; font-weight: 600; font-size: 13px; border-radius: 999px; padding: 4px 12px; margin-bottom: 14px; }
+.qcard { display: flex; gap: 14px; border: 1px solid #e6e3f8; border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; background: #fff; }
+.qcard.ok { border-color: #9fdcc3; background: #f5fcf9; }
+.qcard.ko { border-color: #f3b6b6; background: #fff7f7; }
+.qnum { flex: 0 0 28px; height: 28px; border-radius: 50%; background: #604fcd; color: #fff; font-weight: 700; font-size: 14px; display: flex; align-items: center; justify-content: center; }
+.qcard.ok .qnum { background: #2e9e74; } .qcard.ko .qnum { background: #d64545; }
+.qbody { flex: 1; min-width: 0; }
+.qp { margin: 2px 0 10px; font-size: 15px; font-weight: 500; line-height: 1.5; }
+.qp em { color: #5c5589; font-weight: 400; font-size: 13px; }
+.qcode { background: #f8f8fc; border: 1px solid #e6e3f8; border-radius: 8px; padding: 10px 12px; margin: 0 0 10px; overflow-x: auto; font: 13px/1.55 "Source Code Pro", monospace; }
+.qopts { display: grid; gap: 8px; }
+.qopt { display: flex; gap: 10px; align-items: flex-start; border: 1px solid #e6e3f8; border-radius: 9px; padding: 9px 12px; cursor: pointer; font-size: 14px; line-height: 1.45; background: #fff; }
+.qopt:hover { border-color: #b4abeb; }
+.qopt.on { border-color: #604fcd; background: #f6f4ff; }
+.qopt input { margin-top: 3px; accent-color: #604fcd; }
+.qfb { margin: 10px 0 0; font-size: 13.5px; line-height: 1.5; }
+.qcard.ok .qfb { color: #1f7a58; } .qcard.ko .qfb { color: #b23b3b; }
+.quiz-foot { color: #5c5589; font-size: 13px; }
 </style>
 </head>
 <body>
@@ -2160,7 +2180,7 @@ function buildEditor(ex, st) {
   const pre = ex.prelude || [];
   return { src: pre.concat([st.code]).join('\n'), map: null, offset: pre.length };
 }
-RL.buildProgram = (ex, st) => ex.kind === 'order' ? buildOrder(ex, st) : ex.kind === 'editor' ? buildEditor(ex, st) : ex.kind === 'builder' ? builderProgram(st.model) : buildBlanks(ex, st);
+RL.buildProgram = (ex, st) => ex.kind === 'quiz' ? { src: RL.quizText(ex, st), map: null } : ex.kind === 'order' ? buildOrder(ex, st) : ex.kind === 'editor' ? buildEditor(ex, st) : ex.kind === 'builder' ? builderProgram(st.model) : buildBlanks(ex, st);
 
 /* French explanation of an error --------------------------------------- */
 RL.explain = function (err) {
@@ -2241,130 +2261,112 @@ const P04_PRODUCER = (n) => CONN.concat([
 /* ------------------------------------------------------------------ the parts */
 const EX = [];
 
-/* ===== 01 — Connexion ===== */
-EX.push({
-  id: 'p01', num: '01', title: 'Connexion', mandatory: true, minutes: 3, file: 'RabbitConfig.java', kind: 'order',
-  brief: "Ouvrez une connexion au broker puis un channel. Importez les classes, remettez les instructions dans l'ordre d'exécution et complétez les éléments manquants.",
-  goals: ['Les classes utilisées sont importées.', 'Le client se connecte au broker local (localhost:5672).', 'Un channel est ouvert sur cette connexion.'],
-  prefix: ['import com.rabbitmq.client.[[i1]];', 'import com.rabbitmq.client.[[i2]];', 'import com.rabbitmq.client.[[i3]];', ''],
-  blocks: [
-    { id: 'b1', code: 'ConnectionFactory factory = new ConnectionFactory();' },
-    { id: 'b2', code: 'factory.setHost("[[host]]");' },
-    { id: 'b3', code: 'Connection connection = factory.newConnection();' },
-    { id: 'b4', code: 'Channel channel = connection.[[mc]]();' }
-  ],
-  initialOrder: ['b3', 'b1', 'b4', 'b2'],
-  suffix: ['', 'System.out.println("Connected to " + factory.getHost() + ", channel #" + channel.getChannelNumber());'],
-  blanks: { i1: { ph: 'Classe', w: 18 }, i2: { ph: 'Classe', w: 18 }, i3: { ph: 'Classe', w: 18 }, host: { ph: 'hôte', w: 10 }, mc: { ph: 'méthode', w: 14 } },
-  label: 'RabbitConfig', checkImports: true,
-  runs: [{ id: 'run', label: 'Exécuter RabbitConfig', primary: true }],
-  run(ctx) { const p = ctx.program(); const s = ctx.session(); const r = s.run(p.src, { label: 'RabbitConfig', checkImports: true }); s.advance(); return { r }; },
-  tests(ctx) {
-    const p = ctx.program(), s = session();
-    const r = s.run(p.src, { label: 'RabbitConfig', checkImports: true }); s.advance();
-    const out = [];
-    if (!r.ok && r.error.kind !== 'runtime') { out.push(T('Le code compile', false, RL.explain(r.error))); return out.concat(['Connexion', 'Ordre', 'Channel'].map(n => SKIP(n))); }
-    out.push(T('Le code compile', true));
-    const conn = s.b.connections.find(c => c.label === 'RabbitConfig');
-    out.push(T('Connexion ouverte vers le broker local', conn && conn.open, r.ok ? 'Aucune connexion ouverte.' : RL.explain(r.error)));
-    const calls = s.calls.map(c => c.name), iH = calls.indexOf('setHost'), iN = calls.indexOf('newConnection');
-    out.push(T("Le host est configuré avant l'ouverture de la connexion", iH >= 0 && iN >= 0 && iH < iN, iH < 0 ? "setHost() n'est jamais exécuté." : "setHost() est exécuté après newConnection() : cette configuration n'est pas prise en compte pour la connexion déjà ouverte."));
-    const ch = conn && conn.channels.find(c => c.open);
-    out.push(T('Un channel est ouvert sur la connexion', !!ch && r.ok, r.ok ? "Aucun channel n'est ouvert." : RL.explain(r.error)));
-    return out;
-  },
-  hints: [
-    "Une instruction ne peut utiliser qu'un objet déjà créé. Commencez par l'objet qui n'a besoin de rien.",
-    'La chaîne est : fabrique → configuration de la fabrique → connexion TCP → channel. Le broker du TP tourne sur la machine locale.',
-    'Importez les trois types déclarés : ConnectionFactory, Connection et Channel. La méthode qui ouvre un channel commence par « create ».'
-  ],
-  project: (st) => ({ host: st.answers.host || 'localhost' })
-});
+/* ------------------------------------------------------------------ questions (niveaux 1 et 2) */
+// Chaque question : { id, type: 'single' | 'multi', prompt, code?, options: [...], answer: index | [indices], why }
+// Un test par question. En cas d'erreur, on donne une piste, jamais la réponse.
+function quizTests(ex) {
+  return (ctx) => ex.questions.map((q, i) => {
+    const a = ctx.state.answers[q.id];
+    let ok;
+    if (q.type === 'multi') { const got = Array.isArray(a) ? a.slice().sort().join(',') : ''; ok = got === q.answer.slice().sort().join(','); }
+    else ok = a !== undefined && a !== '' && Number(a) === q.answer;
+    const empty = a === undefined || a === '' || (Array.isArray(a) && !a.length);
+    return { name: `Question ${i + 1}`, ok, msg: ok ? q.why : empty ? 'Pas de réponse.' : 'Réponse incorrecte. ' + (q.clue || 'Relisez le cours de la partie.') };
+  });
+}
+function quizPart(def) {
+  const ex = Object.assign({ kind: 'quiz', runs: [], goals: def.questions.map((q) => q.prompt.replace(/\s+/g, ' ')) }, def);
+  ex.tests = quizTests(ex);
+  return ex;
+}
+RL.quizText = (ex, st) => ex.questions.map((q, i) => {
+  const a = st.answers[q.id];
+  const pick = q.type === 'multi' ? (Array.isArray(a) ? a.map(k => q.options[k]).join(' ; ') : '') : (a !== undefined && a !== '' ? q.options[a] : '');
+  return `// Q${i + 1}. ${q.prompt.replace(/\s+/g, ' ')}\n//     → ${pick || '(sans réponse)'}`;
+}).join('\n');
 
-/* ===== 02 — Création des queues ===== */
-const P02_TPL = ctxLines().concat(['', 'String queueName = "[[qn]]";', 'channel.[[m]](queueName, [[d]], [[x]], [[ad]], [[args]]);', 'System.out.println("Queue declared: " + queueName);']);
-EX.push({
-  id: 'p02', num: '02', title: 'Création des queues', mandatory: true, minutes: 3, file: 'RabbitConfig.java', kind: 'blanks',
-  brief: 'Déclarez la file du service de paiement. Choisissez chaque paramètre pour respecter le cahier des charges : le simulateur vérifie leur effet réel.',
-  goals: ['Nom de la file : payment.queue', 'Elle survit à un redémarrage du broker.', 'Plusieurs services, sur des connexions différentes, peuvent la consommer.', 'Elle ne disparaît pas quand son dernier consumer se déconnecte.'],
-  template: P02_TPL,
-  blanks: { qn: { ph: 'nom', w: 15 }, m: { ph: 'méthode', w: 14 }, d: { sel: ['true', 'false'], ph: 'durable' }, x: { sel: ['true', 'false'], ph: 'exclusive' }, ad: { sel: ['true', 'false'], ph: 'autoDelete' }, args: { sel: ['null', 'Map.of("x-max-length", 10000)'], ph: 'arguments' } },
-  runs: [{ id: 'run', label: 'Exécuter', primary: true }, { id: 'restart', label: 'Redémarrer le broker' }],
-  run(ctx, id) {
-    const s = ctx.session();
-    if (id === 'restart') { s.b.restart(); return {}; }
-    const r = s.run(ctx.program().src, { label: 'RabbitConfig' }); s.advance(); return { r };
-  },
-  tests(ctx) {
-    const src = ctx.program().src;
-    const base = () => { const s = session(); const r = s.run(src, { label: 'RabbitConfig' }); s.advance(); return { s, r }; };
-    const out = []; let { s, r } = base();
-    if (!r.ok) { out.push(T('La file est déclarée', false, RL.explain(r.error))); return out.concat(['Durabilité', 'Partage', 'Suppression automatique'].map(n => SKIP(n))); }
-    const q = s.b.queues.get('payment.queue');
-    const other = [...s.b.queues.keys()][0];
-    out.push(T('La file payment.queue est déclarée', !!q, other ? `La file déclarée s'appelle « ${other} » : le cahier des charges demande payment.queue.` : 'Aucune file déclarée.'));
-    if (!q) return out.concat(['Durabilité', 'Partage', 'Suppression automatique'].map(n => SKIP(n)));
-    s.b.restart();
-    const after = s.b.queues.get('payment.queue');
-    out.push(T('Elle survit au redémarrage du broker', !!after, q.exclusive ? "La file a été supprimée avec la connexion qui l'avait déclarée : c'est l'effet d'un autre paramètre que la durabilité." : "La file a disparu au redémarrage : elle n'est pas durable."));
-    ({ s } = base());
-    const sk = s.sink('payment.queue', 'InventoryService'); s.advance();
-    const locked = errorsOf(s).some(e => /RESOURCE_LOCKED/.test(e.reason || ''));
-    out.push(T('Un second service (autre connexion) peut la consommer', !locked && sk.r.ok, "Le broker refuse le second service : RESOURCE_LOCKED. La file est réservée à la connexion qui l'a déclarée."));
-    if (locked) { out.push(SKIP('Elle reste en place sans consumer', 'Non évaluable tant que la file est réservée à une seule connexion.')); return out; }
-    s.b.closeChannel(sk.ch, null); s.advance();
-    out.push(T('Elle reste en place quand le dernier consumer se déconnecte', s.b.queues.has('payment.queue'), "La file a été supprimée dès que son dernier consumer s'est déconnecté."));
-    return out;
-  },
-  hints: [
-    'Lisez chaque exigence comme un test : que se passe-t-il au redémarrage ? quand un second service se connecte ? quand le dernier consumer part ? Le bouton « Redémarrer le broker » vous permet de vérifier.',
-    'Les trois booléens sont, dans l’ordre : durable, exclusive, autoDelete. Le dernier argument (arguments optionnels) peut rester null.',
-    'Une file partagée et permanente : durable = true, exclusive = false, autoDelete = false.'
+/* ===== 01 — Connexion (niveau 1 : questions) ===== */
+EX.push(quizPart({
+  id: 'p01', num: '01', title: 'Connexion', level: 1, mandatory: true, minutes: 2, file: 'Questions',
+  brief: "Avant d'écrire du code : qui parle à qui, par quel protocole, et à travers quoi ? Répondez aux cinq questions, puis lancez les tests.",
+  questions: [
+    { id: 'q1', type: 'single', prompt: 'Dans une architecture avec RabbitMQ, le service de commandes envoie un événement. Où va-t-il ?',
+      options: ['Directement au service de paiement', 'Au broker RabbitMQ, qui le garde jusqu’à ce qu’un consumer le lise', 'Dans une base de données partagée par tous les services', 'Par un appel de méthode distante (RMI)'], answer: 1,
+      why: 'Le broker est un intermédiaire : l’émetteur et le récepteur ne se connaissent pas et n’ont pas besoin d’être actifs en même temps.', clue: 'Pensez au rôle de l’intermédiaire.' },
+    { id: 'q2', type: 'single', prompt: 'Quel protocole le client Java utilise-t-il pour parler à RabbitMQ dans ce TP ?',
+      options: ['HTTP', 'JMS', 'AMQP 0-9-1', 'gRPC'], answer: 2,
+      why: 'AMQP 0-9-1 est le protocole du client Java classique. JMS est une API Java, pas un protocole réseau.', clue: 'Une API et un protocole, ce n’est pas la même chose.' },
+    { id: 'q3', type: 'single', prompt: 'Sur quel port le broker attend-il les connexions AMQP par défaut ?',
+      options: ['80', '5672', '15672', '8080'], answer: 1,
+      why: '5672 est le port AMQP (5671 avec TLS). 15672 est celui de l’interface d’administration web.', clue: 'Un des ports proposés sert à l’interface web, pas au protocole.' },
+    { id: 'q4', type: 'single', prompt: 'Quelle affirmation sur Connection et Channel est juste ?',
+      options: ['On ouvre une nouvelle Connection pour chaque message', 'Une Connection est une connexion TCP coûteuse ; on ouvre à l’intérieur des channels légers', 'Un Channel peut exister sans Connection', 'Connection et Channel sont deux noms du même objet'], answer: 1,
+      why: 'On garde une Connection par application et on travaille dans des channels, qui partagent le même lien TCP.', clue: 'Lequel des deux est coûteux à ouvrir ?' },
+    { id: 'q5', type: 'single', prompt: 'Dans quel ordre le code Java ouvre-t-il la communication ?',
+      options: ['newConnection → ConnectionFactory → setHost → createChannel', 'ConnectionFactory → setHost → newConnection → createChannel', 'createChannel → newConnection → setHost → ConnectionFactory', 'setHost → createChannel → ConnectionFactory → newConnection'], answer: 1,
+      why: 'On crée la fabrique, on la configure, on ouvre la connexion, puis un channel dans cette connexion.', clue: 'Un objet ne peut être utilisé qu’après avoir été créé.' }
   ],
-  project: (st) => ({ queue: { name: st.answers.qn, durable: st.answers.d === 'true', exclusive: st.answers.x === 'true', autoDelete: st.answers.ad === 'true', args: st.answers.args } })
-});
+  hints: ['Le cours de la partie (page de l’exercice) contient toutes les réponses.', 'Le port de l’interface web et celui d’AMQP ne sont pas les mêmes.', 'Fabrique → configuration → connexion → channel.'],
+  project: () => ({ host: 'localhost' })
+}));
 
-/* ===== 03 — Publication ===== */
-EX.push({
-  id: 'p03', num: '03', title: "Publication d'un message", mandatory: true, minutes: 3, file: 'Producer.java', kind: 'blanks',
-  brief: "Publiez la commande #1001 dans payment.queue en passant par l'exchange par défaut. Le texte contient des accents et le symbole € : l'encodage compte.",
-  goals: ['Le message contient « #1001 » (par exemple : Commande #1001 validée : 450 €).', 'Il est converti en octets UTF-8.', "Il passe par l'exchange par défaut, qui route vers la file portant le nom de la routing key.", 'Il arrive dans payment.queue.'],
-  template: ctxLines(['channel.queueDeclare("payment.queue", true, false, false, null);']).concat(['', 'String message = "[[msg]]";', 'byte[] body = message.[[gb]](StandardCharsets.[[cs]]);', 'channel.[[pub]]("[[ex]]", "[[rk]]", null, body);', 'System.out.println(" [x] Sent \'" + message + "\'");']),
-  blanks: { msg: { ph: 'Commande #1001 validée : 450 €', w: 30 }, gb: { ph: 'méthode', w: 10 }, cs: { ph: 'charset', w: 10 }, pub: { ph: 'méthode', w: 13 }, ex: { ph: 'exchange', w: 10 }, rk: { ph: 'routing key', w: 15 } },
-  runs: [{ id: 'run', label: 'Exécuter le Producer', primary: true }],
-  run(ctx) { const s = ctx.session(); const r = s.run(ctx.program().src, { label: 'Producer' }); s.advance(); return { r }; },
-  tests(ctx) {
-    const s = session(); const r = s.run(ctx.program().src, { label: 'Producer' }); s.advance();
-    const out = [];
-    if (!r.ok) { out.push(T('Le Producer s’exécute', false, RL.explain(r.error))); return out.concat(['Channel', 'Arrivée', 'Routage', 'Contenu', 'Encodage'].map(n => SKIP(n))); }
-    out.push(T('Le Producer s’exécute sans exception', true));
-    const chErr = errorsOf(s).find(e => e.type === 'ch.close');
-    out.push(T('Le broker accepte la publication', !chErr, chErr ? RL.explain({ kind: 'runtime', msg: chErr.reason }) + ' Le programme affiche pourtant « Sent » : basicPublish() est asynchrone.' : ''));
-    const q = s.b.queues.get('payment.queue'), m = q && q.ready[0];
-    const pub = Q.events(s, 'publish')[0];
-    out.push(T('Le message arrive dans payment.queue', !!m, pub && Q.events(s, 'unroutable').length ? `Le message publié sur « ${pub.exchange || '(défaut)'} » avec la clé « ${pub.key} » n'a trouvé aucune file : il est perdu.` : "payment.queue est vide."));
-    out.push(T("Il passe par l'exchange par défaut", pub && pub.exchange === '' && pub.key === 'payment.queue', pub ? `Publication sur « ${pub.exchange || '(défaut)'} » avec la clé « ${pub.key} ».` : 'Aucune publication.'));
-    out.push(T('Le message contient #1001', m && /#1001/.test(m.label), 'Le texte publié ne contient pas « #1001 ».'));
-    const sent = (Q.printed(s, 'Producer')[0] || '').replace(/^ \[x\] Sent '/, '').replace(/'$/, '');
-    const got = m ? RL.decode(m.body, 'UTF-8') : '';
-    out.push(T('Il est lisible en UTF-8', m && got === sent && /[^\x00-\x7f]/.test(sent), !m ? 'Pas de message à vérifier.' : got !== sent ? `Un consumer qui décode en UTF-8 lira « ${got} » au lieu de « ${sent} ».` : 'Ajoutez au moins un caractère accentué ou « € » au texte pour vérifier l’encodage.'));
-    return out;
-  },
-  hints: [
-    "basicPublish() attend : exchange, routing key, propriétés, corps en octets. Avec l'exchange par défaut, la routing key est le nom de la file.",
-    "L'exchange par défaut n'a pas de nom : c'est la chaîne vide. Les octets s'obtiennent avec getBytes(...).",
-    'Charset : UTF_8 (classe StandardCharsets). Exchange : "" ; routing key : "payment.queue".'
+/* ===== 02 — Création des queues (niveau 1 : questions) ===== */
+EX.push(quizPart({
+  id: 'p02', num: '02', title: 'Création des queues', level: 1, mandatory: true, minutes: 2, file: 'Questions',
+  brief: 'Le service de paiement a besoin de sa file. Pour chaque exigence, choisissez le bon paramètre de queueDeclare(nom, durable, exclusive, autoDelete, arguments).',
+  questions: [
+    { id: 'q1', type: 'single', prompt: 'payment.queue doit survivre à un redémarrage du broker. Quel paramètre faut-il mettre à true ?',
+      options: ['durable', 'exclusive', 'autoDelete', 'aucun : c’est automatique'], answer: 0,
+      why: 'durable = true : la déclaration de la file est conservée au redémarrage.', clue: 'Un seul des trois booléens parle de la vie de la file après un redémarrage.' },
+    { id: 'q2', type: 'single', prompt: 'Trois services, chacun avec sa propre connexion, doivent pouvoir lire la même file. Quel réglage les en empêcherait ?',
+      options: ['durable = true', 'exclusive = true', 'autoDelete = false', 'arguments = null'], answer: 1,
+      why: 'Une file exclusive appartient à la connexion qui l’a déclarée : les autres reçoivent RESOURCE_LOCKED.', clue: 'Cherchez le paramètre qui réserve la file à une seule connexion.' },
+    { id: 'q3', type: 'single', prompt: 'Une file déclarée avec autoDelete = true est supprimée…',
+      options: ['après chaque message lu', 'quand son dernier consumer se désabonne', 'à chaque redémarrage du broker', 'jamais'], answer: 1,
+      why: 'autoDelete supprime la file quand son dernier consumer part. Pour une file de service permanente, on garde false.', clue: 'Le nom parle de suppression automatique : à quel moment ?' },
+    { id: 'q4', type: 'single', prompt: 'Le Producer et le Consumer déclarent tous les deux payment.queue avec les mêmes paramètres. Que se passe-t-il ?',
+      options: ['Une erreur : la file existe déjà', 'Rien de spécial : la déclaration est idempotente', 'La file est vidée', 'Une seconde file du même nom est créée'], answer: 1,
+      why: 'Redéclarer une file identique ne change rien. C’est pourquoi chaque programme peut déclarer ce dont il a besoin.', clue: 'Deux déclarations identiques, deux objets différents ?' },
+    { id: 'q5', type: 'single', prompt: 'Un collègue redéclare payment.queue avec durable = false alors qu’elle existe en durable. Que fait le broker ?',
+      options: ['Il remplace les paramètres', 'Il ignore la différence', 'Il ferme le channel avec l’erreur 406 PRECONDITION_FAILED', 'Il vide la file'], answer: 2,
+      why: 'Les paramètres d’une file existante ne changent pas : une déclaration différente provoque l’erreur 406 et ferme le channel.', clue: 'Le broker accepte-t-il qu’on change les paramètres d’une file existante ?' }
   ],
-  project: (st) => ({ charset: st.answers.cs, message: st.answers.msg })
-});
+  hints: ['Les trois booléens sont, dans l’ordre : durable, exclusive, autoDelete.', 'Une file partagée et permanente : durable = true, exclusive = false, autoDelete = false.', 'Une déclaration différente d’une file existante est une erreur de channel (code 406).'],
+  project: () => ({ queue: { name: 'payment.queue', durable: true, exclusive: false, autoDelete: false, args: 'null' } })
+}));
+
+/* ===== 03 — Publication (niveau 2 : lire du code et prédire) ===== */
+EX.push(quizPart({
+  id: 'p03', num: '03', title: "Publication d'un message", level: 2, mandatory: true, minutes: 3, file: 'Questions',
+  brief: 'Lisez chaque extrait de code et prédisez ce que fait le broker. Le code ne s’écrit pas encore : il se lit.',
+  questions: [
+    { id: 'q1', type: 'single', prompt: 'Vers quelle file part ce message ?', code: 'channel.queueDeclare("payment.queue", true, false, false, null);\nchannel.basicPublish("", "payment.queue", null, body);',
+      options: ['payment.queue', 'Toutes les files du broker', 'Aucune : il faut d’abord créer un exchange', 'Une nouvelle file nommée ""'], answer: 0,
+      why: 'L’exchange par défaut (nom vide) route vers la file dont le nom est égal à la routing key.', clue: 'Que fait l’exchange par défaut de la routing key ?' },
+    { id: 'q2', type: 'single', prompt: 'Seule payment.queue existe. Que devient ce message ?', code: 'channel.basicPublish("", "paiement.queue", null, body);\nSystem.out.println(" [x] Sent");',
+      options: ['Il arrive dans payment.queue', 'Le broker crée la file paiement.queue', 'Il est perdu, et le programme affiche quand même « Sent »', 'basicPublish lève une exception'], answer: 2,
+      why: 'Un message qui ne trouve aucune file est perdu sans erreur. basicPublish est asynchrone : « Sent » ne prouve rien.', clue: 'Regardez bien l’orthographe de la routing key.' },
+    { id: 'q3', type: 'single', prompt: 'Le Producer encode « 450 € » en UTF-8. Le Consumer décode avec ce code. Qu’affiche-t-il ?', code: 'String text = new String(delivery.getBody(), StandardCharsets.ISO_8859_1);',
+      options: ['450 €', 'Un texte déformé, par exemple 450 â‚¬', 'Rien : le message est refusé', 'Une exception'], answer: 1,
+      why: 'Le corps est un tableau d’octets : il faut décoder avec le même charset qu’à l’encodage (UTF-8).', clue: 'Les deux côtés utilisent-ils le même charset ?' },
+    { id: 'q4', type: 'single', prompt: 'Pour RabbitMQ, le corps d’un message est…',
+      options: ['une String Java', 'un tableau d’octets', 'un objet JSON obligatoirement', 'un objet Java sérialisé obligatoirement'], answer: 1,
+      why: 'Le broker transporte des octets sans les interpréter. Le format (texte, JSON…) est une convention entre producteur et consommateur.', clue: 'Que fait getBytes() ?' },
+    { id: 'q5', type: 'multi', prompt: 'Quels arguments de basicPublish sont dans le bon ordre ? (cochez toutes les bonnes réponses)', code: 'channel.basicPublish(exchange, routingKey, props, body);',
+      options: ['channel.basicPublish("", "payment.queue", null, body)', 'channel.basicPublish("payment.queue", "", null, body)', 'channel.basicPublish("orders.exchange", "order.created", null, body)', 'channel.basicPublish(body, "payment.queue", null, "")'], answer: [0, 2],
+      why: 'L’ordre est : exchange, routing key, propriétés, corps.', clue: 'Comparez chaque appel à la signature donnée.' }
+  ],
+  hints: ['Avec l’exchange par défaut, la routing key est le nom de la file.', 'basicPublish ne vérifie pas qu’une file a reçu le message.', 'Signature : basicPublish(exchange, routingKey, props, body).'],
+  project: () => ({ charset: 'UTF_8', message: 'Commande #1001 validée : 450 €' })
+}));
 
 /* ===== 04 — Consommation ===== */
 EX.push({
-  id: 'p04', num: '04', title: 'Consommation', mandatory: true, minutes: 4, file: 'Consumer.java', kind: 'blanks',
-  brief: 'Écrivez le PaymentConsumer : il lit les commandes de payment.queue et les affiche. Lancez-le séparément du Producer et observez la console.',
+  id: 'p04', num: '04', title: 'Consommation', level: 2, mandatory: true, minutes: 4, file: 'Consumer.java', kind: 'blanks',
+  brief: 'Premier code : complétez le PaymentConsumer en choisissant dans les listes. Il lit les commandes de payment.queue et les affiche. Lancez-le séparément du Producer et observez la console.',
   goals: ['Le consumer s’abonne à payment.queue.', 'Il lit le corps du message et le décode en UTF-8.', 'Il reçoit les commandes publiées avant et après son démarrage.'],
   template: ctxLines(['channel.queueDeclare("payment.queue", true, false, false, null);']).concat(['', 'DeliverCallback deliverCallback = (consumerTag, delivery) -> {', '    String message = new String(delivery.[[gb]](), StandardCharsets.[[cs]]);', '    System.out.println(" [x] Received \'" + message + "\'");', '};', 'channel.[[bc]]("[[q]]", true, deliverCallback, consumerTag -> { });', 'System.out.println(" [*] Waiting for messages.");']),
-  blanks: { gb: { ph: 'méthode', w: 9 }, cs: { ph: 'charset', w: 8 }, bc: { ph: 'méthode', w: 13 }, q: { ph: 'file', w: 14 } },
+  blanks: { gb: { sel: ['getBody', 'getEnvelope', 'getProperties', 'toString'], ph: 'méthode' }, cs: { sel: ['UTF_8', 'ISO_8859_1', 'US_ASCII'], ph: 'charset' }, bc: { sel: ['basicConsume', 'basicGet', 'basicPublish', 'queueBind'], ph: 'méthode' }, q: { sel: ['payment.queue', 'inventory.queue', 'orders.exchange'], ph: 'file' } },
   note: 'autoAck = true pour l’instant : la Partie 06 traite les accusés de réception.',
   runs: [{ id: 'producer', label: 'Lancer le Producer' }, { id: 'consumer', label: 'Lancer le Consumer', primary: true }],
   run(ctx, id) {
@@ -2402,7 +2404,7 @@ EX.push({
 
 /* ===== 05 — Exchanges et bindings (builder) ===== */
 EX.push({
-  id: 'p05', num: '05', title: 'Exchanges et bindings', mandatory: true, minutes: 5, file: 'RabbitConfig.java', kind: 'builder',
+  id: 'p05', num: '05', title: 'Exchanges et bindings', level: 2, mandatory: true, minutes: 5, file: 'RabbitConfig.java', kind: 'builder',
   brief: "Construisez l'architecture : un exchange pour les événements de commande, une file par service, des bindings, et branchez chaque consumer sur sa file.",
   goals: ['Exchange durable « orders.exchange » ; le Producer publie dessus.', 'PaymentConsumer reçoit order.created.', 'InventoryConsumer reçoit order.created et order.cancelled.', "NotificationConsumer reçoit tous les événements order.*, y compris ceux qui seront ajoutés plus tard, avec un seul binding."],
   initialModel: () => ({ exchanges: [], queues: [{ name: 'payment.queue', durable: true }], bindings: [], consumers: { PaymentConsumer: '', InventoryConsumer: '', NotificationConsumer: '' }, target: '' }),
@@ -2440,46 +2442,31 @@ EX.push({
   project: (st) => ({ topology: JSON.parse(JSON.stringify(st.model)) })
 });
 
-/* ===== 05b — Types d'exchanges (optional) ===== */
-const P05B_PRE = [
-  'channel.queueDeclare("errors.queue", true, false, false, null);',
-  'channel.queueDeclare("audit.queue", true, false, false, null);',
-  'channel.queueDeclare("analytics.queue", true, false, false, null);',
-  'channel.queueDeclare("eu.queue", true, false, false, null);',
-  'channel.queueDeclare("invoices.queue", true, false, false, null);'
-];
-EX.push({
-  id: 'p05b', num: '05+', title: "Les quatre types d'exchanges", mandatory: false, minutes: 4, file: 'RabbitConfig.java', kind: 'blanks',
-  brief: "Pour chaque besoin, complétez le type d'exchange ou les clés de binding. Les messages de test sont publiés automatiquement.",
-  goals: ['Direct : errors.queue reçoit uniquement les logs de niveau « error ».', 'Fanout : audit.queue et analytics.queue reçoivent toutes les commandes, quelle que soit la clé.', "Topic : eu.queue reçoit les commandes européennes, quel que soit le niveau de détail (order.eu.fr, order.eu.de.berlin), mais pas order.us.ny.", 'Headers : invoices.queue reçoit seulement les documents qui sont à la fois format=pdf et type=invoice.'],
-  template: ctxLines(P05B_PRE).concat(['', '// 1. Direct', 'channel.exchangeDeclare("logs.direct", BuiltinExchangeType.[[t1]], true);', 'channel.queueBind("errors.queue", "logs.direct", "[[k1]]");', '', '// 2. Fanout', 'channel.exchangeDeclare("orders.broadcast", BuiltinExchangeType.[[t2]], true);', 'channel.queueBind("audit.queue", "orders.broadcast", "[[k2]]");', 'channel.queueBind("analytics.queue", "orders.broadcast", "[[k3]]");', '', '// 3. Topic', '~channel.exchangeDeclare("orders.region", BuiltinExchangeType.TOPIC, true);', 'channel.queueBind("eu.queue", "orders.region", "[[k4]]");', '', '// 4. Headers', '~channel.exchangeDeclare("documents", BuiltinExchangeType.HEADERS, true);', '~Map<String, Object> match = new HashMap<>();', 'match.put("x-match", "[[k5]]");', '~match.put("format", "pdf");', '~match.put("type", "invoice");', '~channel.queueBind("invoices.queue", "documents", "", match);']),
-  blanks: { t1: { sel: ['DIRECT', 'FANOUT', 'TOPIC', 'HEADERS'], ph: 'type' }, k1: { ph: 'clé', w: 10 }, t2: { sel: ['DIRECT', 'FANOUT', 'TOPIC', 'HEADERS'], ph: 'type' }, k2: { ph: 'clé', w: 10 }, k3: { ph: 'clé', w: 10 }, k4: { ph: 'motif', w: 12 }, k5: { sel: ['all', 'any'], ph: 'x-match' } },
-  runs: [{ id: 'run', label: 'Exécuter et publier les tests', primary: true }],
-  scenario(src) {
-    const s = session(); const r = s.run(src, { label: 'RabbitConfig' }); s.advance();
-    if (!r.ok) return { s, r };
-    const sinks = {}; for (const q of ['errors.queue', 'audit.queue', 'analytics.queue', 'eu.queue', 'invoices.queue']) sinks[q] = s.sink(q, q.replace('.queue', '') + '-consumer');
-    for (const k of ['error', 'info', 'warning']) s.publish('logs.direct', k, 'log ' + k);
-    for (const k of ['order.created', 'anything']) s.publish('orders.broadcast', k, 'broadcast ' + k);
-    for (const k of ['order.eu.fr', 'order.eu.de.berlin', 'order.us.ny']) s.publish('orders.region', k, 'region ' + k);
-    for (const [f, t] of [['pdf', 'invoice'], ['pdf', 'report'], ['xml', 'invoice']]) s.publish('documents', '', `doc ${f}/${t}`, { headers: { format: f, type: t } });
-    s.advance(); return { s, r, sinks };
-  },
-  run(ctx) { const res = this.scenario(ctx.program().src); ctx.adopt(res.s); return { r: res.r }; },
-  tests(ctx) {
-    const { s, r, sinks } = this.scenario(ctx.program().src), out = [];
-    if (!r.ok) { out.push(T('La configuration se déploie', false, RL.explain(r.error))); return out.concat(['Direct', 'Fanout', 'Topic', 'Headers'].map(n => SKIP(n))); }
-    const chk = (name, q, want) => { const got = sinks[q].got.map(x => x.replace(/^\w+ /, '')).sort(); const w = want.slice().sort(); out.push(T(name, JSON.stringify(got) === JSON.stringify(w), `${q} reçoit : ${got.length ? got.join(', ') : 'rien'} — attendu : ${w.join(', ')}.`)); };
-    chk('Direct : seulement « error »', 'errors.queue', ['error']);
-    chk('Fanout : audit reçoit tout', 'audit.queue', ['order.created', 'anything']);
-    chk('Fanout : analytics reçoit tout', 'analytics.queue', ['order.created', 'anything']);
-    chk('Topic : commandes européennes', 'eu.queue', ['order.eu.fr', 'order.eu.de.berlin']);
-    chk('Headers : pdf ET invoice', 'invoices.queue', ['pdf/invoice']);
-    return out;
-  },
-  hints: ["Direct compare des clés identiques ; fanout ignore la clé ; topic compare un motif ; headers compare des en-têtes.", "Le niveau de détail variable (order.eu.fr ou order.eu.de.berlin) demande le joker qui couvre plusieurs mots.", 'DIRECT / error ; FANOUT (clés quelconques) ; order.eu.# ; x-match = all.'],
+/* ===== 05b — Types d'exchanges (niveau 2 : prédire le routage) ===== */
+EX.push(quizPart({
+  id: 'p05b', num: '05+', title: "Les quatre types d'exchanges", level: 2, mandatory: true, minutes: 3, file: 'Questions',
+  brief: 'Pour chaque exchange, prédisez quelles files reçoivent le message. Attention aux motifs topic : comptez les mots.',
+  questions: [
+    { id: 'q1', type: 'single', prompt: 'Exchange fanout, trois files liées avec les clés « a », « b » et « c ». On publie avec la clé « x ». Combien de files reçoivent une copie ?',
+      options: ['0', '1', '3', 'Seulement celle dont la clé ressemble le plus'], answer: 2,
+      why: 'Un exchange fanout ignore la clé : toutes les files liées reçoivent une copie.', clue: 'Le fanout regarde-t-il la clé ?' },
+    { id: 'q2', type: 'single', prompt: 'Exchange direct, files liées avec « error » et « warning ». On publie avec la clé « info ». Que se passe-t-il ?',
+      options: ['Les deux files reçoivent le message', 'La file « warning » le reçoit', 'Aucune file ne le reçoit : le message est perdu', 'Le broker renvoie une erreur au Producer'], answer: 2,
+      why: 'Direct : la routing key doit être identique à la binding key. Sans file correspondante, le message est perdu.', clue: 'Direct = égalité exacte des clés.' },
+    { id: 'q3', type: 'multi', prompt: 'Exchange topic. On publie « order.eu.created ». Quelles files le reçoivent ?',
+      code: 'A : order.*\nB : order.#\nC : *.created\nD : order.eu.*',
+      options: ['A', 'B', 'C', 'D'], answer: [1, 3],
+      why: '« * » remplace exactement un mot, « # » zéro ou plusieurs. order.eu.created a trois mots : B et D correspondent, A et C n’en couvrent que deux.', clue: 'Comptez les mots séparés par des points.' },
+    { id: 'q4', type: 'single', prompt: 'Exchange headers, liaison { format: pdf, type: report } avec x-match = any. Le message a les en-têtes { format: pdf, type: log }. Est-il reçu ?',
+      options: ['Oui : un en-tête correspondant suffit', 'Non : il faut que tous les en-têtes correspondent', 'Non : un exchange headers utilise la routing key', 'Oui, mais en double'], answer: 0,
+      why: 'x-match = any : au moins un en-tête doit correspondre. Avec all, il les faudrait tous.', clue: 'Que signifie « any » ?' },
+    { id: 'q5', type: 'single', prompt: 'Chaque commande doit être copiée vers l’audit, les statistiques et les notifications, sans tenir compte d’une clé. Quel type d’exchange choisir ?',
+      options: ['direct', 'fanout', 'topic', 'headers'], answer: 1,
+      why: 'Diffuser à toutes les files liées, c’est exactement le rôle de fanout.', clue: 'Lequel ignore complètement la clé ?' }
+  ],
+  hints: ['direct : clé identique ; fanout : clé ignorée ; topic : motifs ; headers : en-têtes.', 'Dans un motif topic, * = un mot exactement, # = zéro ou plusieurs mots.', 'x-match = any : un seul en-tête suffit ; all : tous.'],
   project: () => ({ exchangeTypes: true })
-});
+}));
 
 /* ===== 06 — ACK et NACK (editor) ===== */
 const P06_PRE = CONN.concat(['channel.queueDeclare("payment.queue", true, false, false, null);']);
@@ -2513,7 +2500,7 @@ function p06Scenario(code) {
   return { s, r: r2.ok ? (e ? { ok: false, error: e } : r) : r2 };
 }
 EX.push({
-  id: 'p06', num: '06', title: 'ACK et NACK', mandatory: true, minutes: 5, file: 'Consumer.java', kind: 'editor',
+  id: 'p06', num: '06', title: 'ACK et NACK', level: 3, mandatory: true, minutes: 5, file: 'Consumer.java', kind: 'editor',
   brief: "En production, le PaymentConsumer s'est arrêté pendant un paiement : la commande a disparu. Modifiez le code pour qu'aucune commande ne soit perdue et qu'une commande invalide ne bloque pas la file.",
   goals: ['Acquittement manuel.', 'Une commande traitée est confirmée après son traitement.', 'Une commande invalide est refusée sans retour dans la file.', "Si le consumer s'arrête pendant un traitement, la commande est relivrée."],
   prelude: P06_PRE, initialCode: P06_CODE, context: 'Contexte (Parties 01 à 04) : factory, connection, channel et payment.queue sont déjà déclarés.',
@@ -2560,7 +2547,7 @@ EX.push({
 
 /* ===== 07 — Durabilité et persistance ===== */
 EX.push({
-  id: 'p07', num: '07', title: 'Durabilité et persistance', mandatory: false, minutes: 3, file: 'RabbitConfig.java', kind: 'blanks',
+  id: 'p07', num: '07', title: 'Durabilité et persistance', level: 3, mandatory: true, minutes: 3, file: 'RabbitConfig.java', kind: 'blanks',
   brief: "Cette configuration perd les commandes quand le broker redémarre. Publiez, redémarrez le broker, observez la perte, puis réparez la configuration et refaites le test.",
   goals: ["L'exchange, la file et le binding existent toujours après le redémarrage.", 'La commande #7001 est toujours dans inventory.queue.', 'Vous avez exécuté vous-même le test de redémarrage.'],
   template: ctxLines().concat(['', 'channel.exchangeDeclare("orders.exchange", BuiltinExchangeType.TOPIC, [[exd]]);', 'channel.queueDeclare("inventory.queue", [[qd]], false, false, null);', 'channel.queueBind("inventory.queue", "orders.exchange", "order.created");', 'byte[] body = "Commande #7001".getBytes(StandardCharsets.UTF_8);', 'channel.basicPublish("orders.exchange", "order.created", [[pr]], body);']),
@@ -2610,7 +2597,7 @@ const p08Stats = (s) => {
   return st;
 };
 EX.push({
-  id: 'p08', num: '08', title: 'Work queues et prefetch', mandatory: false, minutes: 4, file: 'Consumer.java', kind: 'blanks',
+  id: 'p08', num: '08', title: 'Work queues et prefetch', level: 3, mandatory: true, minutes: 4, file: 'Consumer.java', kind: 'blanks',
   brief: "Deux instances de l'InventoryConsumer se partagent inventory.queue : le Worker A est rapide, le Worker B lent. Réglez la distribution pour que le worker lent ne retienne pas de commandes en attente.",
   goals: ['Les 10 commandes sont traitées une seule fois.', 'Le Worker B (lent) ne détient jamais plus d’une commande non acquittée.', 'Le Worker A (rapide) traite au moins deux fois plus de commandes que B.'],
   template: P08_TPL,
@@ -2643,7 +2630,7 @@ function p09Run(src, fail) {
   const r = s.run(src, { label: 'Producer' }); s.advance(); return { s, r };
 }
 EX.push({
-  id: 'p09', num: '09', title: 'Publisher confirms', mandatory: false, minutes: 3, file: 'Producer.java', kind: 'order', pool: true,
+  id: 'p09', num: '09', title: 'Publisher confirms', level: 3, mandatory: true, minutes: 3, file: 'Producer.java', kind: 'order', pool: true,
   brief: "Le Producer doit savoir si le broker a bien pris la commande en charge. Placez les instructions utiles dans l'ordre ; laissez de côté celles qui n'ont rien à faire dans un Producer.",
   goals: ['Le Producer active les confirmations avant de publier.', 'Il attend la confirmation du broker.', 'Si le broker refuse, le message « confirmed » ne s’affiche pas.', 'La confirmation de publication n’est pas l’accusé de réception d’un consumer.'],
   prefix: ctxLines(['channel.exchangeDeclare("orders.exchange", BuiltinExchangeType.TOPIC, true);', 'channel.queueDeclare("payment.queue", true, false, false, null);', 'channel.queueBind("payment.queue", "orders.exchange", "order.created");', 'byte[] body = "Commande #9001".getBytes(StandardCharsets.UTF_8);']).concat(['']),
@@ -2689,7 +2676,7 @@ function p10Scenario(src) {
   return { s, r: e ? { ok: false, error: e } : r };
 }
 EX.push({
-  id: 'p10', num: '10', title: 'Retry, DLX et DLQ', mandatory: false, minutes: 5, file: 'RabbitConfig.java', kind: 'blanks',
+  id: 'p10', num: '10', title: 'Retry, DLX et DLQ', level: 4, mandatory: true, minutes: 5, file: 'RabbitConfig.java', kind: 'blanks',
   brief: "La passerelle de paiement est parfois indisponible. Complétez les arguments des files : un refus envoie le paiement dans une file d'attente de 5 s, qui le renvoie ensuite vers payment.queue. Après 3 nouvelles tentatives, il part en DLQ.",
   goals: ['Un rejet dans payment.queue part vers orders.retry avec la clé payment.retry.', "payment.retry.queue garde le message 5 s, puis le renvoie à payment.queue par l'exchange par défaut.", '#3002 (échec temporaire unique) réussit au 2e essai.', '#3003 (passerelle en panne) est tenté 4 fois au total puis rangé dans payment.dlq.', '#3004 (carte refusée, échec définitif) va directement en DLQ.'],
   template: P10_TPL,
@@ -2769,7 +2756,7 @@ function p11Run(code, opts) {
   const e = s.advance(60000); return { s, r: e ? { ok: false, error: e } : r };
 }
 EX.push({
-  id: 'p11', num: '11', title: 'Incident final', mandatory: true, minutes: 6, file: 'Projet complet', kind: 'editor',
+  id: 'p11', num: '11', title: 'Incident final', level: 4, mandatory: true, minutes: 6, file: 'Projet complet', kind: 'editor',
   brief: "Le système de commandes en production est en panne. Lisez le journal de production, inspectez le code, trouvez et corrigez les erreurs. Les tests automatiques valident le projet complet.",
   goals: ['PaymentConsumer reçoit order.created ; InventoryConsumer order.created et order.cancelled ; NotificationConsumer tout.', 'Aucun channel fermé par une erreur ; tous les consumers en acquittement manuel.', 'Les commandes publiées pendant que les services sont arrêtés survivent à un redémarrage du broker.'],
   prelude: P11_PRE, initialCode: P11_CODE, context: 'Contexte : factory, connection et channel (Partie 01) sont déjà créés.', logs: P11_LOGS,
@@ -3061,7 +3048,14 @@ const short = (label) => { const m = /#\d+/.exec(label || ''); return m ? m[0] :
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const fmtT = (ms) => (ms / 1000).toFixed(1).replace('.', ',') + ' s';
 const MANDATORY = EX.filter(e => e.mandatory).map(e => e.id);
-const STORE = 'rabbitlab-tp-v1';
+const LEVELS = { 1: 'Découverte', 2: 'Compréhension', 3: 'Pratique', 4: 'Expert' };
+const LEVEL_FMT = { 1: 'questions', 2: 'questions et choix', 3: 'code à compléter', 4: 'code complet' };
+const pointsOf = (ex) => ex.id === 'p11' ? 300 : ({ 1: 50, 2: 100, 3: 150, 4: 200 })[ex.level] || 100;
+function partScore(ex) { const st = stOf(ex); if (st.status !== 'done') return 0; return Math.round(pointsOf(ex) * Math.max(0.3, 1 - 0.1 * (st.fails || 0) - 0.15 * (st.hints || 0))); }
+function totalScore() { return EX.reduce((a, e) => a + partScore(e), 0); }
+const MAX_SCORE = EX.reduce((a, e) => a + pointsOf(e), 0);
+const levelTag = (ex) => `Niveau ${ex.level} · ${LEVELS[ex.level]}`;
+const STORE = 'rabbitlab-tp-v2';
 
 /* ================================================================ state */
 function initState(ex) {
@@ -3216,6 +3210,7 @@ function renderCenter() {
 /* ================================================================ exercise view */
 const FLOW = [['read', 'LIRE'], ['arrange', 'ORDONNER'], ['complete', 'COMPLÉTER'], ['config', 'CONFIGURER'], ['run', 'EXÉCUTER'], ['observe', 'OBSERVER'], ['debug', 'CORRIGER'], ['validate', 'VALIDER']];
 function flowHTML(ex, st) {
+  if (ex.kind === 'quiz') { const k = st.status === 'done' ? null : st.failed ? 'debug' : 'complete'; return `<div class="flow" aria-label="Démarche">${[['read', 'LIRE'], ['complete', 'RÉPONDRE'], ['debug', 'CORRIGER'], ['validate', 'VALIDER']].map(([kk, l]) => `<span class="${kk === k ? 'cur' : st.status === 'done' || kk === 'read' ? 'ok' : 'on'}">${l}</span>`).join('')}</div>`; }
   const applies = { read: true, arrange: ex.kind === 'order', complete: ex.kind !== 'builder', config: ex.kind === 'builder' || !!ex.controls || ['p02', 'p07'].includes(ex.id), run: true, observe: true, debug: true, validate: true };
   const done = { read: true, arrange: st.status !== 'todo', complete: st.status !== 'todo', config: st.status !== 'todo', run: st.runs > 0, observe: st.runs > 0, debug: st.status === 'done', validate: st.status === 'done' };
   let current = st.status === 'done' ? null : st.failed ? 'debug' : st.runs > 0 ? 'validate' : st.status === 'todo' ? FLOW.find(([k]) => k !== 'read' && applies[k])[0] : 'run';
@@ -3246,7 +3241,8 @@ const API = [
 function renderExercise() {
   const ex = cur(), st = stOf(ex), v = $('#view');
   let ws = '';
-  if (ex.kind === 'order') ws = orderHTML(ex, st);
+  if (ex.kind === 'quiz') ws = quizHTML(ex, st);
+  else if (ex.kind === 'order') ws = orderHTML(ex, st);
   else if (ex.kind === 'blanks') ws = blanksHTML(ex, st);
   else if (ex.kind === 'editor') ws = editorHTML(ex, st);
   else ws = builderHTML(ex, st);
@@ -3304,7 +3300,7 @@ const TAG_CLASS = { completed: '--completed', in_progress: '--in-progress', avai
 
 function renderTabs() {
   const ex = cur(); const t = $('#tabs'); if (!t) return;
-  t.innerHTML = `<button class="c-tab selected" role="tab" aria-selected="true" tabindex="0">${esc(ex.file === 'Projet complet' ? 'src/main/java/tp/orders/OrderSystem.java' : 'src/main/java/tp/orders/' + ex.file)}</button>`;
+  t.innerHTML = `<button class="c-tab selected" role="tab" aria-selected="true" tabindex="0">${esc(ex.kind === 'quiz' ? `Questions · Partie ${ex.num}` : ex.file === 'Projet complet' ? 'src/main/java/tp/orders/OrderSystem.java' : 'src/main/java/tp/orders/' + ex.file)}</button>`;
 }
 function renderEdbar() {
   const ex = cur(), st = stOf(ex), bar = $('#edbar'); if (!bar) return;
@@ -3375,7 +3371,7 @@ function renderHints() {
 function renderTests() {
   const ex = cur(), st = stOf(ex), box = $('#tout'); if (!box) return;
   const r = st.results;
-  if (!r) { box.innerHTML = `<div class="c-test-run"><div class="rl rl-empty">${img(IC.run)}<p>Cliquez sur <strong>Lancer les tests</strong> (Ctrl+Entrée). Votre code est relancé dans un broker simulé neuf, puis son comportement est vérifié.</p></div></div>`; return; }
+  if (!r) { box.innerHTML = `<div class="c-test-run"><div class="rl rl-empty">${img(IC.run)}<p>${ex.kind === 'quiz' ? 'Répondez aux questions puis cliquez sur <strong>Lancer les tests</strong> (Ctrl+Entrée).' : 'Cliquez sur <strong>Lancer les tests</strong> (Ctrl+Entrée). Votre code est relancé dans un broker simulé neuf, puis son comportement est vérifié.'}</p></div></div>`; return; }
   const ok = r.filter(x => x.ok), ko = r.filter(x => !x.ok && !x.skip), sk = r.filter(x => !x.ok && x.skip), all = r.every(x => x.ok);
   const item = (t) => { const i = r.indexOf(t) + 1, cls = t.ok ? 'pass' : t.skip ? 'error' : 'fail';
     return `<details class="c-details c-test-summary ${cls}"${!t.ok && t === (ko[0] || sk[0]) ? ' open' : ''}><summary class="--summary"><div class="--summary-inner"><div class="--status"><div class="--dot"></div><span>${t.ok ? 'Réussi' : t.skip ? 'Non exécuté' : 'Échec'}</span></div><div class="--summary-details"><div class="--summary-idx">Test ${i}</div><div class="--summary-name">${esc(t.name)}</div></div>${img(IC.chevR, '--closed-icon')}${img(IC.chevD, '--open-icon')}</div></summary>
@@ -3385,7 +3381,7 @@ function renderTests() {
     <div class="progress ${all ? 'passed' : 'failed'}"><div class="bar" style="width:${Math.round(100 * ok.length / r.length)}%"></div></div>
     <div class="summary-status ${all ? 'passed' : 'failed'}" role="status"><span class="--dot"></span>${all ? 'Tous les tests sont réussis' : `${ko.length + sk.length} test${ko.length + sk.length > 1 ? 's' : ''} en échec`}</div>
     ${all ? `<div class="success-box"><img alt="" class="c-icon" src="${IC.balloons}"><div class="content"><h3>Bravo ! Vous avez résolu l'exercice.</h3><p>Vous pouvez encore améliorer votre code ou, si c'est terminé, soumettre la partie pour l'intégrer au projet et passer à la suite.</p><div class="submit-btn"><button type="button" class="btn-primary btn-s" id="v-submit"><span>Soumettre</span></button></div></div></div>`
-      : `<p class="rl rl-attempt">${ok.length}/${r.length} tests réussis · tentative n° ${st.attempts}. Lisez le premier échec, exécutez votre code pour observer le broker, corrigez, puis relancez les tests.</p>`}
+      : `<p class="rl rl-attempt">${ok.length}/${r.length} tests réussis · tentative n° ${st.attempts}. ${ex.kind === 'quiz' ? 'Les questions en rouge sont à revoir : relisez la piste, changez votre réponse, puis relancez les tests.' : 'Lisez le premier échec, exécutez votre code pour observer le broker, corrigez, puis relancez les tests.'}</p>`}
     <div class="tests-grouped-by-status">
       ${group(ko, `${ko.length} test${ko.length > 1 ? 's' : ''} en échec`, IC.failed, true)}
       ${group(sk, `${sk.length} test${sk.length > 1 ? 's' : ''} non exécuté${sk.length > 1 ? 's' : ''}`, IC.failed, !ko.length)}
@@ -3397,6 +3393,27 @@ function renderVerdict() { renderTests(); }
 
 
 /* ---------------- blanks */
+function quizHTML(ex, st) {
+  const res = st.results || [];
+  return `<div class="quiz"><div class="quiz-head">${esc(levelTag(ex))} · ${ex.questions.length} questions · ${pointsOf(ex)} points</div>${ex.questions.map((q, i) => {
+    const r = res[i], a = st.answers[q.id];
+    const cls = r ? (r.ok ? 'ok' : 'ko') : '';
+    const opts = q.options.map((o, k) => { const on = q.type === 'multi' ? Array.isArray(a) && a.includes(k) : a !== undefined && a !== '' && Number(a) === k;
+      return `<label class="qopt${on ? ' on' : ''}"><input type="${q.type === 'multi' ? 'checkbox' : 'radio'}" name="${esc(q.id)}" value="${k}"${on ? ' checked' : ''}${st.status === 'done' ? ' disabled' : ''}><span>${esc(o)}</span></label>`; }).join('');
+    return `<div class="qcard ${cls}" data-q="${esc(q.id)}"><div class="qnum">${i + 1}</div><div class="qbody"><p class="qp">${esc(q.prompt)}${q.type === 'multi' ? ' <em>(plusieurs réponses)</em>' : ''}</p>
+      ${q.code ? `<pre class="qcode"><code>${q.code.split('\n').map(hl).join('\n')}</code></pre>` : ''}<div class="qopts">${opts}</div>
+      ${r ? `<p class="qfb">${r.ok ? '✓ ' + esc(q.why) : '✗ ' + esc(r.msg)}</p>` : ''}</div></div>`;
+  }).join('')}<p class="quiz-foot">Répondez à toutes les questions puis cliquez sur « Lancer les tests ». Chaque tentative échouée et chaque indice réduisent les points de la partie.</p></div>`;
+}
+function bindQuiz(ex, st) {
+  for (const inp of $$('.qcard input', $('#view'))) inp.addEventListener('change', () => {
+    const q = ex.questions.find(x => x.id === inp.name); if (!q) return;
+    if (q.type === 'multi') st.answers[q.id] = $$(`.qcard[data-q="${q.id}"] input:checked`, $('#view')).map(x => +x.value);
+    else st.answers[q.id] = +inp.value;
+    for (const l of $$(`.qcard[data-q="${q.id}"] .qopt`, $('#view'))) l.classList.toggle('on', l.querySelector('input').checked);
+    touch(ex);
+  });
+}
 function blanksHTML(ex, st) {
   const rows = []; let n = 0, ctxRun = [];
   const flush = () => {
@@ -3569,7 +3586,8 @@ function bindBuilder(ex, st) {
 function bindWorkspace(ex, st) {
   const v = $('#view');
   for (const f of $$('[data-fold]', v)) f.onclick = () => { const box = f.nextElementSibling; box.hidden = !box.hidden; f.textContent = (box.hidden ? '▸' : '▾') + f.textContent.slice(1); };
-  if (ex.kind === 'order') { bindBlanks(v, ex); bindOrder(ex, st); }
+  if (ex.kind === 'quiz') bindQuiz(ex, st);
+  else if (ex.kind === 'order') { bindBlanks(v, ex); bindOrder(ex, st); }
   else if (ex.kind === 'blanks') bindBlanks(v, ex);
   else if (ex.kind === 'editor') bindEditor(ex, st);
   else bindBuilder(ex, st);
@@ -3663,6 +3681,7 @@ function doTests() {
   track(ok ? 'validée' : 'tests', ex.id, `${results.filter(r => r.ok).length}/${results.length} tests réussis` + (ok ? '' : ' ; 1er échec : ' + ((results.find(r => !r.ok) || {}).name || '')));
   save();
   save(); renderParts(); renderCrumb();
+  if (ex.kind === 'quiz') renderCenter();
   renderPanel(); setPanel('results'); revealPanel();
   if (ok && MANDATORY.every(id => S.ex[id].status === 'done') && ex.mandatory) toast('Parcours obligatoire terminé : le projet et le rapport sont disponibles dans « Livrables ».');
 }
@@ -4011,9 +4030,8 @@ function welcome() {
   const ov = document.createElement('div'); ov.className = 'overlay';
   ov.innerHTML = `<div class="modal narrow" role="dialog" aria-label="Bienvenue"><header><h2>TP RabbitMQ : système distribué de gestion des commandes</h2></header><div class="body">
     <p>Vous allez construire, pas à pas, le système de commandes d'une boutique : un <b>Order Producer</b>, un broker RabbitMQ et trois services consommateurs (<b>Payment</b>, <b>Inventory</b>, <b>Notification</b>).</p>
-    <p>Chaque partie suit la même démarche :</p>
-    <div class="steps-demo"><span>LIRE</span><span>ORDONNER</span><span>COMPLÉTER</span><span>CONFIGURER</span><span>EXÉCUTER</span><span>OBSERVER</span><span>CORRIGER</span><span>VALIDER</span></div>
-    <p>Le parcours obligatoire (parties 01 à 06 et 11) prend environ 30 minutes ; les parties 05+ et 07 à 10 sont des extensions.</p>
+    <div class="steps-demo"><span>1 · DÉCOUVERTE</span><span>2 · COMPRÉHENSION</span><span>3 · PRATIQUE</span><span>4 · EXPERT</span></div>
+    <p>12 parties en 4 niveaux, de plus en plus difficiles : <b>1. Découverte</b> (questions), <b>2. Compréhension</b> (lire du code, choisir), <b>3. Pratique</b> (compléter du code), <b>4. Expert</b> (code complet). Chaque partie débloque la suivante.</p><p>Chaque partie rapporte des points ; les tests échoués et les indices en retirent. À égalité, le plus rapide l'emporte.</p>
     <p class="note">L'exécution est simulée dans le navigateur : aucun broker réel, aucune connexion réseau. À la fin, vous obtenez un projet Java à tester sur un vrai RabbitMQ.</p>
     ${ONLINE ? '<p class="note">Version en ligne : votre nom et votre progression (parties, tests, indices) sont transmis à l\'enseignant pour le suivi de l\'atelier.</p>' : ''}
     <label class="f" for="w-name">Nom et prénom (obligatoire, apparaît dans le rapport)</label><input class="f" id="w-name" autocomplete="name" placeholder="ex. : Amina El Idrissi">
@@ -4142,16 +4160,16 @@ const TRACK_ICON = (s) => `<svg width="${s}" height="${s}" viewBox="0 0 64 64" a
 
 const statusOf = (ex) => { const st = stOf(ex); if (st.status === 'done') return 'completed'; if (isLocked(ex)) return 'locked'; if (st.status === 'progress') return 'in_progress'; return 'available'; };
 const STATUS_FR = { completed: 'Terminé', in_progress: 'En cours', available: 'Disponible', locked: 'Verrouillé' };
-function isLocked(ex) { return ex.id !== 'p01' && stOf(EX[0]).status !== 'done'; }
+function isLocked(ex) { const i = EX.indexOf(ex); return i > 0 && stOf(EX[i - 1]).status !== 'done'; }
 function errorsTotal() { return EX.reduce((a, e) => a + (stOf(e).fails || 0), 0); }
 function hintsTotal() { return EX.reduce((a, e) => a + (stOf(e).hints || 0), 0); }
 const TROPHIES = [
-  { id: 'beginner', name: 'Débutant', metal: '#c98a4b', light: '#f6e3cf', criteria: 'Terminer le parcours obligatoire (parties 01 à 06 et 11), quel que soit le nombre d\'erreurs.',
-    ok: () => MANDATORY.every(id => S.ex[id].status === 'done') },
-  { id: 'intermediate', name: 'Intermédiaire', metal: '#8d99ab', light: '#e7ebf1', criteria: 'Terminer le parcours obligatoire avec 8 tests échoués au maximum.',
-    ok: () => MANDATORY.every(id => S.ex[id].status === 'done') && errorsTotal() <= 8 },
-  { id: 'pro', name: 'Pro', metal: '#d9a514', light: '#fbefc4', criteria: 'Terminer toutes les parties, extensions comprises, avec 4 tests échoués au maximum.',
-    ok: () => EX.every(e => stOf(e).status === 'done') && errorsTotal() <= 4 }
+  { id: 'beginner', name: 'Débutant', metal: '#c98a4b', light: '#f6e3cf', criteria: 'Terminer les niveaux 1 et 2 (parties 01 à 05+).',
+    ok: () => EX.filter(e => e.level <= 2).every(e => stOf(e).status === 'done') },
+  { id: 'intermediate', name: 'Intermédiaire', metal: '#8d99ab', light: '#e7ebf1', criteria: 'Terminer le niveau 3 (parties 06 à 09).',
+    ok: () => EX.filter(e => e.level <= 3).every(e => stOf(e).status === 'done') },
+  { id: 'pro', name: 'Pro', metal: '#d9a514', light: '#fbefc4', criteria: 'Réussir l’incident final (partie 11) du premier coup, sans indice.',
+    ok: () => { const st = S.ex.p11; return st && st.status === 'done' && st.attempts === 1 && !st.hints && EX.every(e => stOf(e).status === 'done'); } }
 ];
 const trophySVG = (t, on) => `<svg viewBox="0 0 120 110" class="tsvg" aria-hidden="true"><g fill="${on ? t.light : '#f1f2f5'}" stroke="${on ? t.metal : '#d7dae0'}" stroke-width="3" stroke-linejoin="round">
   <path d="M38 18h44v22c0 14-10 24-22 24S38 54 38 40z"/><path d="M38 24H24c0 14 6 22 16 24M82 24h14c0 14-6 22-16 24" fill="none"/><path d="M54 64h12v14H54z"/><rect x="40" y="78" width="40" height="10" rx="3"/><rect x="34" y="88" width="52" height="10" rx="3"/></g>
@@ -4166,7 +4184,7 @@ function route() {
   document.body.className = 'theme-light user-signed_in' + (editor ? ' namespace-tracks controller-exercises action-edit editor-mode' : ' namespace-tracks controller-tracks action-show');
   if (m && EX.some(e => e.id === m[2])) {
     const ex = EX.find(e => e.id === m[2]);
-    if (isLocked(ex)) { toast('Terminez d\'abord la partie 01 pour débloquer les autres exercices.'); go('#/ex/p01'); return; }
+    if (isLocked(ex)) { const prev = EX[EX.indexOf(ex) - 1]; toast(`Réussissez d'abord la partie ${prev.num} (${prev.title}) pour débloquer celle-ci.`); go('#/ex/' + (EX.find(e => !isLocked(e) && stOf(e).status !== 'done') || prev).id); return; }
     if (editor) return openEditor(ex.id);
     return renderExPage(ex);
   }
@@ -4182,7 +4200,7 @@ function siteHeader(sec) {
     <a class="exercism-link xl:block" href="#/"><img alt="RabbitLab" class="c-icon wordmark" src="${WORDMARK_URI}"><img alt="RabbitLab" class="c-icon face" src="${FACE_URI}"></a>
     <nav class="signed-in" role="navigation"><ul>${nav.map(([k, l, href]) => `<li class="nav-element${k === sec ? ' current' : ''}"><a class="nav-element-link nav-element-focusable" href="${href}"><span class="nav-element-label">${l}</span></a></li>`).join('')}</ul></nav>
     <div class="user-section">
-      <span class="rl-stat" title="Parcours obligatoire">${n}/${MANDATORY.length} obligatoires</span>
+      <span class="rl-stat" title="Parties validées">${n}/${MANDATORY.length} parties</span><span class="rl-stat" title="Score : chaque partie rapporte des points, réduits par les tests échoués et les indices">★ <strong>${totalScore()}</strong> pts</span>
       <span class="rl-stat">⏱ <strong id="st-time">00:00</strong></span>
       <button type="button" class="btn-secondary btn-s" id="h-deliv">${img(IC.download)}<span>Livrables</span></button>
       <div class="c-avatar" style="background-image:url(&quot;${avatarURI(ini)}&quot;)" title="${esc(S.name || 'Étudiant')}"></div>
@@ -4194,7 +4212,7 @@ function trackHeader(tab) {
     <div class="flex items-center relative lg:static">
       <img alt="RabbitMQ" class="c-track-icon me-16 lg:me-20" src="${TRACK_URI}">
       <div class="flex flex-col md:flex-row md:items-center"><div class="text-h1 md:me-24">RabbitMQ</div>
-        <div class="students hidden lg:flex items-center">${img(IC.students)}<span>${EX.length} exercices · ${MANDATORY.length} obligatoires</span></div>
+        <div class="students hidden lg:flex items-center">${img(IC.students)}<span>${EX.length} parties · 4 niveaux · ${MAX_SCORE} points</span></div>
         <div class="tags lg:hidden mt-8"><div class="c-tag --practice-mode --compact">${img(IC.practice)}<span>Mode TP</span></div></div></div>
     </div>
     <div class="tabs overflow-x-auto">${tabs.map(([k, l, href, ic]) => `<a class="c-tab-2${k === tab ? ' selected' : ''}" href="${href}">${img(ic)}<span>${l}</span></a>`).join('')}</div>
@@ -4221,7 +4239,7 @@ function renderTrack(tab) {
         <div class="stats-boxes">${[['completed', counts.completed > 1 ? 'Exercices terminés' : 'Exercice terminé'], ['in_progress', 'Exercices en cours'], ['available', counts.available > 1 ? 'Exercices disponibles' : 'Exercice disponible']].map(([s, l]) => `<a class="stats-box" href="#/practice?s=${s}"><div class="info"><div class="count">${counts[s]}</div><h3>${l}</h3><div class="icons">${groups(s).slice(0, 5).map(e => `<img alt="${esc(e.title)}" class="c-icon c-exercise-icon" src="${exIconURI(e)}">`).join('')}</div></div>${img(IC.chevR, 'action-icon')}</a>`).join('')}</div>
         <section class="trophy-cabinet" id="trophy-cabinet">
           <h2 class="text-h4 mb-2 text-center">Vitrine des trophées RabbitMQ</h2>
-          <p class="text-p-base text-textColor6 mb-20 text-center">Le niveau dépend de ce que vous terminez et du nombre de tests échoués (actuellement <strong>${errorsTotal()}</strong>).</p>
+          <p class="text-p-base text-textColor6 mb-20 text-center">Votre score : <strong>${totalScore()}</strong> / ${MAX_SCORE} points. Chaque test échoué et chaque indice réduisent les points de la partie.</p>
           <div class="c-react-component c-react-wrapper-track-trophies"><div class="trophies rl-trophies">${TROPHIES.map(t => { const on = t.ok(); return `<div class="trophy ${on ? 'acquired' : 'not-acquired'}" title="${esc(t.criteria)}"><div class="icon"><img alt="" width="128" height="128" class="c-icon" src="${trophyURI(t, true)}"></div><div class="title">${on ? t.name : 'Verrouillé · ' + t.name}</div></div>`; }).join('')}</div></div>
           <ul class="text-p-base list-disc ml-20 mt-20 rl-crit">${TROPHIES.map(t => `<li class="mb-2"><strong>${t.name} :</strong> ${esc(t.criteria)}</li>`).join('')}</ul>
         </section>
@@ -4239,10 +4257,10 @@ function renderTrack(tab) {
   } else if (tab === 'practice') {
     const q = new URLSearchParams((location.hash.split('?')[1]) || ''); const filt = q.get('s') || 'all';
     const tabBtn = (k, l, n) => `<a href="#/practice${k === 'all' ? '' : '?s=' + k}" class="c-tab${filt === k ? ' selected' : ''}">${k === 'all' ? '' : `<div class="c-ed ${ED_CLASS[k]}"></div>`}<span data-text="${l}">${l}</span><div class="count">${n}</div></a>`;
-    const widget = (e) => { const s = statusOf(e); return `<a class="c-exercise-widget --${s === 'completed' ? 'completed' : s === 'in_progress' ? 'started' : s} --interactive" href="#/ex/${e.id}" data-title="${esc((e.title + ' ' + e.num).toLowerCase())}"><img alt="" class="c-icon c-exercise-icon" src="${exIconURI(e)}"><div class="--info"><div class="--title">${esc(e.title)}</div><div class="--data"><div class="c-exercise-status-tag ${TAG_CLASS[s]} --small">${STATUS_FR[s]}</div><div class="c-exercise-type-tag ${e.mandatory ? '--tutorial' : '--concept'} --small">${e.mandatory ? 'Obligatoire' : 'Extension'}</div></div><div class="--blurb">Partie ${e.num} · ${esc((LESSONS[e.id] || {}).blurb || '')}</div></div></a>`; };
+    const widget = (e) => { const s = statusOf(e); return `<a class="c-exercise-widget --${s === 'completed' ? 'completed' : s === 'in_progress' ? 'started' : s} --interactive" href="#/ex/${e.id}" data-title="${esc((e.title + ' ' + e.num).toLowerCase())}"><img alt="" class="c-icon c-exercise-icon" src="${exIconURI(e)}"><div class="--info"><div class="--title">${esc(e.title)}</div><div class="--data"><div class="c-exercise-status-tag ${TAG_CLASS[s]} --small">${STATUS_FR[s]}</div><div class="c-exercise-type-tag ${e.level >= 3 ? '--concept' : '--tutorial'} --small">${esc(levelTag(e))}</div></div><div class="--blurb">Partie ${e.num} · ${esc((LESSONS[e.id] || {}).blurb || '')}</div></div></a>`; };
     main = `<article class="content"><header class="page-header"><div class="lg-container container flex-col sm:flex-row">
         <img alt="" class="c-icon graphic mb-16 md:mb-0" src="${TRACK_URI}">
-        <div class="info text-center sm:text-start"><h1>Les exercices RabbitMQ</h1><p>Un seul projet fil rouge : le système de commandes d'une boutique. Terminez la partie 01 pour débloquer la suite.</p></div></div></header>
+        <div class="info text-center sm:text-start"><h1>Les exercices RabbitMQ</h1><p>Un seul projet fil rouge : le système de commandes d'une boutique. 4 niveaux, du plus simple au plus difficile : chaque partie réussie débloque la suivante.</p></div></div></header>
       <section class="exercises"><div class="c-react-component c-react-wrapper-student-exercise-list"><div class="lg-container container">
         <div class="c-search-bar"><input class="--search" placeholder="Rechercher par titre" type="text" id="ex-search"></div>
         <div class="tabs">${tabBtn('all', 'Tous les exercices', EX.length)}${tabBtn('completed', 'Terminés', counts.completed)}${tabBtn('in_progress', 'En cours', counts.in_progress)}${tabBtn('available', 'Disponibles', counts.available)}${tabBtn('locked', 'Verrouillés', counts.locked)}</div>
@@ -4293,7 +4311,7 @@ function renderExPage(ex) {
       <div class="flex"><div class="content lg-container container flex items-center relative">
         <img alt="${esc(ex.title)}" class="c-icon c-exercise-icon self-start md:self-center" src="${exIconURI(ex)}">
         <div class="flex-grow flex flex-col md:flex-row"><div class="info"><h1>${esc(ex.title)} ${s === 'completed' ? img(IC.check, '', 'Exercice terminé') : ''}</h1>
-          <div class="tags mb-16 lg:mb-0"><div class="c-exercise-status-tag ${TAG_CLASS[s]}">${STATUS_FR[s]}</div><div class="c-exercise-type-tag ${ex.mandatory ? '--tutorial' : '--concept'}">${ex.mandatory ? 'Exercice obligatoire' : 'Extension'} · Partie ${ex.num} · ≈ ${ex.minutes} min</div></div></div></div></div></div>
+          <div class="tags mb-16 lg:mb-0"><div class="c-exercise-status-tag ${TAG_CLASS[s]}">${STATUS_FR[s]}</div><div class="c-exercise-type-tag ${ex.level >= 3 ? '--concept' : '--tutorial'}">${esc(levelTag(ex))} · ${LEVEL_FMT[ex.level]} · ${pointsOf(ex)} pts · ≈ ${ex.minutes} min</div></div></div></div></div></div>
       <div class="lg-container navbar"><div class="tabs"><a class="c-tab selected" href="#/ex/${ex.id}">${img(IC.overview)}<span data-text="Aperçu">Aperçu</span></a></div>
         <div class="c-combo-button"><a class="--primary-segment" href="#/edit/${ex.id}">Ouvrir dans l'éditeur</a></div></div>
     </header>
@@ -4373,7 +4391,7 @@ function summary() {
   return { sid: S.sid, name: S.name || '', started: S.started || 0, now: Date.now(), current: S.current, page: location.hash || '#/',
     mandatoryDone: MANDATORY.filter(id => S.ex[id].status === 'done').length, mandatoryTotal: MANDATORY.length,
     extDone: EX.filter(e => !e.mandatory && S.ex[e.id].status === 'done').length, extTotal: EX.filter(e => !e.mandatory).length,
-    errors: errorsTotal(), trophies: TROPHIES.filter(t => t.ok()).map(t => t.name), visible: document.visibilityState === 'visible',
+    errors: errorsTotal(), score: totalScore(), trophies: TROPHIES.filter(t => t.ok()).map(t => t.name), visible: document.visibilityState === 'visible',
     parts, activity: (S.activity || []).slice(-150) };
 }
 function sync() {

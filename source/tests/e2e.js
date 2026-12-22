@@ -29,40 +29,35 @@ const sol11 = (c) => c.replace('"order.create");', '"order.created");').replace(
   const run = async (id) => { await page.click(id ? `[data-run="${id}"]` : '#edbar [data-run]'); await page.waitForTimeout(300); };
   const expectOK = async (name) => { const v = await test(); if (!/Tous les tests sont réussis/i.test(v)) { log('FAIL', name, v); process.exitCode = 1; } else log('OK  ', name); };
 
-  // ---- 01
+  // question parts: answers come from the exercise definitions
+  require('../src/sim.js'); require('../src/exercises.js');
+  const QX = Object.fromEntries(globalThis.RL.EXERCISES.map(e => [e.id, e]));
+  const answerQuiz = async (id, wrongFirst) => {
+    for (const q of QX[id].questions) {
+      const ks = Array.isArray(q.answer) ? q.answer : [q.answer];
+      for (const k of ks) await page.click(`.qcard[data-q="${q.id}"] input[value="${k}"]`);
+    }
+    if (wrongFirst) { const q = QX[id].questions[0]; await page.click(`.qcard[data-q="${q.id}"] input[value="${(q.answer + 1) % q.options.length}"]`); log(id + ' one wrong:', (await test()).slice(0, 60)); await page.click(`.qcard[data-q="${q.id}"] input[value="${q.answer}"]`); }
+  };
+
+  // ---- 01 (niveau 1, questions)
   await page.screenshot({ path: SHOT + '/01-start.png' });
-  log('p01 initial:', await test());
-  await page.locator('[data-blk="b1"] .handle').dragTo(page.locator('[data-blk="b3"]'), { targetPosition: { x: 200, y: 3 } });
-  let order = await page.$$eval('[data-zone="order"] .blk', els => els.map(e => e.dataset.blk));
-  log('after drag:', order.join(','));
-  while ((order = await page.$$eval('[data-zone="order"] .blk', els => els.map(e => e.dataset.blk))).join() !== 'b1,b2,b3,b4') {
-    const i = order.indexOf('b2'); if (i > 1) await page.click('[data-blk="b2"] [data-mv="-1"]'); else await page.click('[data-blk="b2"] [data-mv="1"]');
-  }
-  for (const [k, v] of Object.entries({ i1: 'ConnectionFactory', i2: 'Connection', i3: 'Chanel', host: 'localhost', mc: 'createChannel' })) await fill(k, v);
-  await run(); log('p01 typo import ->', await page.locator('#out').textContent().then(t => t.split('\n').slice(0, 3).join(' | ')));
-  await page.screenshot({ path: SHOT + '/02-p01-error.png' });
-  await fill('i3', 'Channel'); await run();
-  await page.screenshot({ path: SHOT + '/03-p01-run.png' });
+  log('p01 initial:', (await test()).slice(0, 60));
+  await answerQuiz('p01', true);
+  await page.screenshot({ path: SHOT + '/02-p01-quiz.png' });
   await expectOK('p01');
+  await page.screenshot({ path: SHOT + '/03-p01-ok.png' });
+  log('p02 locked before p01? (checked by order)');
 
-  // ---- 02
-  await nav('p02');
-  for (const [k, v] of Object.entries({ qn: 'payment.queue', m: 'queueDeclare', d: 'true', x: 'true', ad: 'false', args: 'null' })) await fill(k, v);
-  log('p02 exclusive:', await test());
-  await fill('x', 'false'); await run(); await run('restart');
-  await page.screenshot({ path: SHOT + '/04-p02.png' });
-  await expectOK('p02');
+  // ---- 02, 03 (questions)
+  await nav('p02'); await answerQuiz('p02'); await expectOK('p02');
+  await nav('p03'); await answerQuiz('p03'); await page.screenshot({ path: SHOT + '/04-p03-quiz.png' }); await expectOK('p03');
 
-  // ---- 03
-  await nav('p03');
-  for (const [k, v] of Object.entries({ msg: 'Commande #1001 validée : 450 €', gb: 'getBytes', cs: 'ISO_8859_1', pub: 'basicPublish', ex: '', rk: 'payment.queue' })) await fill(k, v);
-  log('p03 latin1:', await test());
-  await fill('cs', 'UTF_8'); await run();
-  await expectOK('p03');
-
-  // ---- 04
+  // ---- 04 (choices in code)
   await nav('p04');
-  for (const [k, v] of Object.entries({ gb: 'getBody', cs: 'UTF_8', bc: 'basicConsume', q: 'payment.queue' })) await fill(k, v);
+  for (const [k, v] of Object.entries({ gb: 'getBody', cs: 'ISO_8859_1', bc: 'basicConsume', q: 'payment.queue' })) await fill(k, v);
+  log('p04 latin1:', (await test()).slice(0, 60));
+  await fill('cs', 'UTF_8');
   await run('producer'); await run('producer'); await run('consumer'); await page.waitForTimeout(2500);
   await page.screenshot({ path: SHOT + '/05-p04.png' });
   await expectOK('p04');
@@ -78,7 +73,7 @@ const sol11 = (c) => c.replace('"order.create");', '"order.created");').replace(
   await setF('target', 'orders.exchange');
   await setF('cons.PaymentConsumer', 'payment.queue'); await setF('cons.InventoryConsumer', 'inventory.queue'); await setF('cons.NotificationConsumer', 'notification.queue');
   await page.screenshot({ path: SHOT + '/06-p05-draft.png' });
-  log('p05 direct:', await test());
+  log('p05 direct:', (await test()).slice(0, 60));
   await setF('ex.0.type', 'topic');
   await run(); await page.waitForTimeout(1200);
   await page.screenshot({ path: SHOT + '/07-p05-anim.png' });
@@ -86,9 +81,12 @@ const sol11 = (c) => c.replace('"order.create");', '"order.created");').replace(
   await page.screenshot({ path: SHOT + '/08-p05-run.png' });
   await expectOK('p05');
 
-  // ---- 06 editor (from 05 "next" goes to 05+, select 06 in the list)
+  // ---- 05+ (questions)
+  await nav('p05b'); await answerQuiz('p05b'); await expectOK('p05b');
+
+  // ---- 06 editor
   await nav('p06');
-  log('p06 initial:', await test());
+  log('p06 initial:', (await test()).slice(0, 60));
   const code06 = await page.inputValue('#ta');
   await page.fill('#ta', sol06(code06).replace('channel.basicReject(deliveryTag, false);', 'channel.basicRejct(deliveryTag, false);'));
   await run(); await page.screenshot({ path: SHOT + '/09-p06-error.png' });
@@ -97,17 +95,8 @@ const sol11 = (c) => c.replace('"order.create");', '"order.created");').replace(
   await page.screenshot({ path: SHOT + '/10-p06-run.png' });
   await expectOK('p06');
 
-  // ---- 11
-  await nav('p11');
-  await run(); await page.click('#rp-skip'); await page.waitForTimeout(300);
-  await page.screenshot({ path: SHOT + '/11-p11-bug.png' });
-  log('p11 initial:', await test());
-  const code11 = await page.inputValue('#ta');
-  await page.fill('#ta', sol11(code11)); await run('maint'); await page.click('#rp-skip'); await page.waitForTimeout(300);
-  await expectOK('p11');
-  await page.click('#ptabs [data-p="broker"]'); await page.click('[data-b="messages"]'); await page.screenshot({ path: SHOT + '/12-p11-ok.png' });
-
-  // ---- optional parts quickly via UI
+  // ---- 07 .. 10
+  await nav('p07'); await fill('exd', 'true'); await fill('qd', 'true'); await fill('pr', 'MessageProperties.PERSISTENT_TEXT_PLAIN'); await run(); await run('restart'); await expectOK('p07');
   await nav('p08'); await fill('qm', 'basicQos'); await fill('n', '1'); await run(); await page.waitForTimeout(1800); await page.screenshot({ path: SHOT + '/13-p08.png' }); await expectOK('p08');
   await nav('p09');
   for (const id of ['c1', 'c2', 'c3', 'c4']) await page.click(`[data-blk="${id}"] [data-in]`);
@@ -115,7 +104,16 @@ const sol11 = (c) => c.replace('"order.create");', '"order.created");').replace(
   await nav('p10');
   for (const [k, v] of Object.entries({ a1: 'x-dead-letter-exchange', a2: 'x-dead-letter-routing-key', a3: 'payment.retry', a4: 'x-message-ttl', a5: '5000', a6: '', a7: 'payment.queue', a8: '3' })) await fill(k, v);
   await run(); await page.click('#rp-skip'); await page.waitForTimeout(300); await page.screenshot({ path: SHOT + '/15-p10.png' }); await expectOK('p10');
-  await nav('p07'); await fill('exd', 'true'); await fill('qd', 'true'); await fill('pr', 'MessageProperties.PERSISTENT_TEXT_PLAIN'); await run(); await run('restart'); await expectOK('p07');
+
+  // ---- 11 (boss)
+  await nav('p11');
+  await run(); await page.click('#rp-skip'); await page.waitForTimeout(300);
+  await page.screenshot({ path: SHOT + '/11-p11-bug.png' });
+  const code11 = await page.inputValue('#ta');
+  await page.fill('#ta', sol11(code11)); await run('maint'); await page.click('#rp-skip'); await page.waitForTimeout(300);
+  await expectOK('p11');
+  await page.click('#ptabs [data-p="broker"]'); await page.click('[data-b="messages"]'); await page.screenshot({ path: SHOT + '/12-p11-ok.png' });
+  log('score:', await page.evaluate(() => { const S = window.RabbitLab.state(); return JSON.stringify(Object.fromEntries(Object.entries(S.ex).map(([k, v]) => [k, [v.status, v.attempts, v.fails, v.hints]]))); }));
 
   // ---- deliverables
   await page.click('#eb-submit'); await page.waitForTimeout(300); await page.screenshot({ path: SHOT + '/15b-expage.png', fullPage: true });
