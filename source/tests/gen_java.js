@@ -1,0 +1,7 @@
+require('../src/sim.js'); require('../src/exercises.js'); require('../src/project.js');
+const RL=globalThis.RL, fs=require('fs'), path=require('path');
+const model={ exchanges:[{name:'orders.exchange',type:'topic',durable:true}], queues:[{name:'payment.queue',durable:true},{name:'inventory.queue',durable:true},{name:'notification.queue',durable:true}], bindings:[{ex:'orders.exchange',q:'payment.queue',key:'order.created'},{ex:'orders.exchange',q:'inventory.queue',key:'order.created'},{ex:'orders.exchange',q:'inventory.queue',key:'order.cancelled'},{ex:'orders.exchange',q:'notification.queue',key:'order.*'}], consumers:{PaymentConsumer:'payment.queue',InventoryConsumer:'inventory.queue',NotificationConsumer:'notification.queue'}, target:'orders.exchange'};
+const p={host:'localhost',queue:{name:'payment.queue',durable:true},message:'Commande #1001 validée : 450 €',topology:model,persistent:true,prefetch:1,retry:{ttl:5000,max:3}};
+const sets={ full:['p01','p02','p03','p04','p05','p06','p07','p08','p09','p10','p11'], mandatory:['p01','p02','p03','p04','p05','p06','p11'], none:[], early:['p01','p02','p03'] };
+for(const [k,ids] of Object.entries(sets)){ const dir='/tmp/gen/'+k; for(const f of RL.projectFiles(p,new Set(ids))){ const fp=path.join(dir,f.path); fs.mkdirSync(path.dirname(fp),{recursive:true}); fs.writeFileSync(fp,f.text);} }
+fs.writeFileSync('/tmp/gen/full.zip', RL.zip(RL.projectFiles(p,new Set(sets.full))));

@@ -1,0 +1,1313 @@
+/* RabbitLab — user interface (IDE layout, workspaces, animated topology, deliverables). */
+(function () {
+'use strict';
+const RL = window.RL, EX = RL.EXERCISES;
+const $ = (sel, el) => (el || document).querySelector(sel);
+const $$ = (sel, el) => Array.from((el || document).querySelectorAll(sel));
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const short = (label) => { const m = /#\d+/.exec(label || ''); return m ? m[0] : (label || ''); };
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const fmtT = (ms) => (ms / 1000).toFixed(1).replace('.', ',') + ' s';
+const MANDATORY = EX.filter(e => e.mandatory).map(e => e.id);
+const STORE = 'rabbitlab-tp-v1';
+
+/* ================================================================ state */
+function initState(ex) {
+  const st = { status: 'todo', answers: {}, attempts: 0, hints: 0, results: null, controls: {}, runs: 0, failed: false };
+  if (ex.blanks) for (const [k, b] of Object.entries(ex.blanks)) st.answers[k] = b.init !== undefined ? b.init : '';
+  if (ex.kind === 'order') { st.order = (ex.initialOrder || []).slice(); st.pool = (ex.initialPool || []).slice(); }
+  if (ex.kind === 'editor') st.code = ex.initialCode;
+  if (ex.kind === 'builder') st.model = ex.initialModel();
+  if (ex.controls) for (const c of ex.controls) st.controls[c.id] = c.value;
+  return st;
+}
+let S = null;
+function load() {
+  try { const raw = localStorage.getItem(STORE); if (raw) S = JSON.parse(raw); } catch (e) { S = null; }
+  if (!S || S.v !== 1) S = { v: 1, name: '', started: 0, current: 'p01', ex: {}, openFiles: [] };
+  for (const ex of EX) if (!S.ex[ex.id]) S.ex[ex.id] = initState(ex);
+}
+let saveT = 0;
+function save() { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) { /* storage unavailable: progress kept in memory */ } }, 250); }
+const cur = () => EX.find(e => e.id === S.current) || EX[0];
+const stOf = (ex) => S.ex[ex.id];
+const live = {};                // exercise id -> manual Session (broker the student plays with)
+let view = { tab: 'ex', file: null, bottom: 'console', errLine: null, hintOpen: false };
+const doneSet = () => new Set(EX.filter(e => stOf(e).status === 'done').map(e => e.id));
+function projectData() {
+  const p = {};
+  for (const ex of EX) { const st = stOf(ex); if (st.status === 'done' && st.snapshot) Object.assign(p, st.snapshot); }
+  return p;
+}
+const projectFiles = () => RL.projectFiles(projectData(), doneSet());
+function touch(ex) { const st = stOf(ex); if (st.status === 'todo') { st.status = 'progress'; renderParts(); const f = $('#p-instr .flow'); if (f) f.outerHTML = flowHTML(ex, st); } save(); }
+
+/* ================================================================ syntax highlighting */
+const KW = new Set(['import', 'new', 'try', 'catch', 'finally', 'if', 'else', 'return', 'throw', 'throws', 'true', 'false', 'null', 'int', 'long', 'byte', 'boolean', 'void', 'public', 'private', 'static', 'final', 'class', 'package', 'var', 'this']);
+function hl(line) {
+  // Private-use characters (U+E000..) stand for blanks and pass through untouched.
+  if (/^\s*(\/\*|\*)/.test(line)) return `<span class="cm">${esc(line)}</span>`;
+  let out = '', i = 0;
+  const re = /(\/\/.*$)|("(?:[^"\\]|\\.)*"?)|(\b\d+L?\b)|([A-Za-z_]\w*)/g; let m;
+  while ((m = re.exec(line))) {
+    out += esc(line.slice(i, m.index)); i = re.lastIndex;
+    if (m[1]) out += `<span class="cm">${esc(m[1])}</span>`;
+    else if (m[2]) out += `<span class="s">${esc(m[2])}</span>`;
+    else if (m[3]) out += `<span class="nu">${m[3]}</span>`;
+    else {
+      const w = m[4], next = line.slice(re.lastIndex).match(/^\s*\(/);
+      if (KW.has(w)) out += `<span class="k">${w}</span>`;
+      else if (next) out += `<span class="m">${w}</span>`;
+      else if (/^[A-Z]/.test(w)) out += `<span class="t">${w}</span>`;
+      else out += w;
+    }
+  }
+  return out + esc(line.slice(i));
+}
+function blankHTML(ex, id) {
+  const b = ex.blanks[id];
+  if (b.sel) return `<select class="blank" data-b="${id}" aria-label="${esc(b.ph)}"><option value="">${esc(b.ph)} ▾</option>${b.sel.map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join('')}</select>`;
+  return `<input class="blank" data-b="${id}" spellcheck="false" autocomplete="off" placeholder="${esc(b.ph)}" aria-label="${esc(b.ph)}" style="width:calc(${b.w || 10}ch + 10px)">`;
+}
+function lineHTML(ex, raw) {
+  const ids = []; const txt = raw.replace(/\[\[(\w+)\]\]/g, (m, id) => { ids.push(id); return String.fromCharCode(0xE000 + ids.length - 1); });
+  return hl(txt).replace(/[\uE000-\uE0FF]/g, ch => blankHTML(ex, ids[ch.charCodeAt(0) - 0xE000]));
+}
+function bindBlanks(root, ex) {
+  const st = stOf(ex);
+  for (const el of $$('.blank', root)) {
+    const id = el.dataset.b; el.value = st.answers[id] || '';
+    const size = () => { el.classList.toggle('filled', !!el.value); if (el.tagName === 'SELECT') el.style.width = `calc(${(el.value || ex.blanks[id].ph + ' ▾').length}ch + 26px)`; };
+    size();
+    const on = () => { st.answers[id] = el.value; size(); clearErr(); touch(ex); };
+    el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', on);
+  }
+}
+
+/* ================================================================ layout skeleton */
+const LOGO = '<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" fill="#ff6a13"/><path d="M5 15V5h3v4h4V5h3v10h-3v-3H8v3z" fill="#fff"/></svg>';
+function primaryRun() { if (view.tab !== 'ex') { view.tab = 'ex'; renderCenter(); } const ex = cur(); const p = (ex.runs || []).find(r => r.primary) || ex.runs[0]; if (p) doRun(p.id); }
+function setKernel(busy) { const k = $('#kernel'); if (!k) return; k.classList.toggle('busy', !!busy); $('#kstate').textContent = busy ? 'Broker simulé · exécution…' : 'Broker simulé · prêt'; }
+function resetBroker() { delete live[cur().id]; replayState.s = null; outBuf = []; evBuf = []; errBuf = []; renderPanel(); toast('Broker simulé redémarré à vide pour cette partie.'); }
+function restoreCode() {
+  const ex = cur(), st = stOf(ex);
+  if (!confirm('Remettre le code de départ de cette partie ? Vos modifications seront perdues.')) return;
+  const fresh = initState(ex); Object.assign(st, { answers: fresh.answers, order: fresh.order, pool: fresh.pool, code: fresh.code, model: fresh.model, controls: fresh.controls, restartTested: false, published: false });
+  view.errLine = null; view.tab = 'ex'; save(); renderCenter();
+}
+function showHint() { const st = stOf(cur()); if (st.hints < 3) st.hints++; view.hintOpen = true; save(); renderHints(); }
+function dragGutter(el, onMove, axis) {
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); el.setPointerCapture(e.pointerId); el.classList.add('drag');
+    let last = axis === 'x' ? e.clientX : e.clientY;
+    const mv = (ev) => { const p = axis === 'x' ? ev.clientX : ev.clientY; onMove(p - last); last = p; };
+    const up = () => { el.classList.remove('drag'); el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); };
+    el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up);
+  });
+}
+function toast(msg) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2600); }
+
+/* ================================================================ left panel */
+const FILES = [
+  { path: 'pom.xml', depth: 0 },
+  { dir: 'src/main/java/tp/orders', depth: 0 },
+  { path: 'src/main/java/tp/orders/RabbitConfig.java', name: 'RabbitConfig.java', depth: 1 },
+  { path: 'src/main/java/tp/orders/Producer.java', name: 'Producer.java', depth: 1 },
+  { path: 'src/main/java/tp/orders/Consumer.java', name: 'Consumer.java', depth: 1 },
+  { path: 'docker-compose.yml', depth: 0 },
+  { path: 'README.md', depth: 0 }
+];
+function renderLeft() {
+  const left = $('#left');
+  left.innerHTML = `
+  <div class="sect"><h3><span>Projet</span><span title="Fichiers générés à partir des parties validées">orders-rabbitmq</span></h3>
+    <ul class="tree">${FILES.map(f => f.dir
+      ? `<li style="padding-left:${12 + f.depth * 14}px"><span class="ic">▾</span>${esc(f.dir)}</li>`
+      : `<li class="file${view.tab === 'file' && view.file === f.path ? ' active' : ''}" data-f="${esc(f.path)}" style="padding-left:${12 + f.depth * 14}px"><span class="ic">${f.path.endsWith('.java') ? '◆' : '·'}</span>${esc(f.name || f.path)}</li>`).join('')}</ul></div>
+  <div class="sect" style="flex:1"><h3><span>Exercices</span></h3><ul class="parts" id="parts"></ul></div>
+  <div class="progress-box"><small>Parcours obligatoire</small><div class="bar"><i id="pbar"></i></div><small id="ptext"></small></div>`;
+  for (const li of $$('li.file', left)) li.onclick = () => openFile(li.dataset.f);
+  renderParts();
+}
+function renderParts() {
+  const ul = $('#parts'); if (!ul) return;
+  const item = (ex) => `<li class="part${S.current === ex.id && view.tab === 'ex' ? ' active' : ''}" data-id="${ex.id}" title="${esc(ex.title)}"><span class="st ${stOf(ex).status}"></span><span class="num">${ex.num}</span><span>${esc(ex.title)}</span><span class="min">${ex.minutes} min</span></li>`;
+  const mand = EX.filter(e => e.mandatory), opt = EX.filter(e => !e.mandatory);
+  ul.innerHTML = `<li class="grp"><span>Obligatoire</span><span>${mand.reduce((a, e) => a + e.minutes, 0)} min</span></li>${mand.map(item).join('')}<li class="grp"><span>Extensions</span><span>facultatif</span></li>${opt.map(item).join('')}`;
+  for (const li of $$('li.part', ul)) li.onclick = () => selectEx(li.dataset.id);
+  const n = MANDATORY.filter(id => S.ex[id].status === 'done').length;
+  $('#pbar').style.width = (100 * n / MANDATORY.length) + '%';
+  $('#ptext').textContent = `${n} / ${MANDATORY.length} parties validées` + (n === MANDATORY.length ? ' — livrables prêts' : '');
+  const dots = $('#dots'); if (dots) dots.innerHTML = EX.map(e => `<button class="dot2 ${stOf(e).status}${e.id === S.current ? ' cur' : ''}${e.mandatory ? '' : ' opt'}" data-go="${e.id}" title="Partie ${e.num} · ${esc(e.title)}" aria-label="Partie ${e.num}"></button>`).join('') + `<span class="dtext">${n}/${MANDATORY.length}</span>`;
+  if (dots) for (const d of $$('[data-go]', dots)) d.onclick = () => selectEx(d.dataset.go);
+}
+
+/* ================================================================ center: tabs */
+function selectEx(id) { go('#/ex/' + id); }
+function openFile(path) { $('#app').classList.remove('nav-open'); if (!S.openFiles.includes(path)) S.openFiles.push(path); view.tab = 'file'; view.file = path; save(); renderCenter(); }
+function renderCenter() {
+  if (!$('#view')) return;
+  renderTabs(); renderCrumb();
+  const v = $('#view'); v.scrollTop = 0;
+  if (view.tab === 'file') {
+    const f = projectFiles().find(x => x.path === view.file);
+    const d = doneSet();
+    v.innerHTML = `<div class="preview-head"><code>${esc(view.file)}</code><span class="chip">lecture seule</span><span class="chip" title="Généré à partir des parties validées">${d.size}/${EX.length} parties intégrées</span><span class="spacer"></span><button class="btn small" id="dl1">Télécharger</button></div>
+      <div class="preview"><div class="code">${(f ? f.text : '').replace(/\n$/, '').split('\n').map((l, i) => `<div class="row"><span class="n">${i + 1}</span><span class="c">${/\.(java)$/.test(view.file) ? hl(l) : esc(l)}</span></div>`).join('')}</div></div>`;
+    $('#dl1').onclick = () => download(view.file.split('/').pop(), f.text, 'text/plain');
+    renderEdbar();
+    return;
+  }
+  renderExercise();
+}
+
+/* ================================================================ exercise view */
+const FLOW = [['read', 'LIRE'], ['arrange', 'ORDONNER'], ['complete', 'COMPLÉTER'], ['config', 'CONFIGURER'], ['run', 'EXÉCUTER'], ['observe', 'OBSERVER'], ['debug', 'CORRIGER'], ['validate', 'VALIDER']];
+function flowHTML(ex, st) {
+  const applies = { read: true, arrange: ex.kind === 'order', complete: ex.kind !== 'builder', config: ex.kind === 'builder' || !!ex.controls || ['p02', 'p07'].includes(ex.id), run: true, observe: true, debug: true, validate: true };
+  const done = { read: true, arrange: st.status !== 'todo', complete: st.status !== 'todo', config: st.status !== 'todo', run: st.runs > 0, observe: st.runs > 0, debug: st.status === 'done', validate: st.status === 'done' };
+  let current = st.status === 'done' ? null : st.failed ? 'debug' : st.runs > 0 ? 'validate' : st.status === 'todo' ? FLOW.find(([k]) => k !== 'read' && applies[k])[0] : 'run';
+  return `<div class="flow" aria-label="Démarche">${FLOW.map(([k, l]) => `<span class="${!applies[k] ? 'na' : k === current ? 'cur' : done[k] ? 'ok' : 'on'}">${l}</span>`).join('')}</div>`;
+}
+const RAPPEL = {
+  p01: "Le client Java parle AMQP au broker à travers une Connection (une connexion TCP). Le travail se fait dans un Channel : une connexion logique légère ouverte à l'intérieur de la Connection.",
+  p02: "Une queue garde les messages jusqu'à leur consommation. durable : elle survit au redémarrage du broker. exclusive : réservée à la connexion qui l'a créée. autoDelete : supprimée quand son dernier consumer se désabonne.",
+  p03: "Le Producer publie toujours sur un exchange, jamais directement dans une queue. L'exchange par défaut (nom \"\") route vers la queue dont le nom est égal à la routing key. Le corps d'un message est un tableau d'octets.",
+  p04: "Le consumer s'abonne à une queue et le broker lui pousse les messages. Ceux publiés avant l'abonnement attendent dans la queue, à l'état Ready.",
+  p05: "Un binding relie un exchange à une queue avec une binding key. Pour un exchange topic, les clés sont des mots séparés par des points : * remplace exactement un mot, # zéro ou plusieurs mots.",
+  p05b: "direct : clé identique. fanout : toutes les queues liées, la clé est ignorée. topic : motifs avec * et #. headers : comparaison des en-têtes, x-match = all (tous) ou any (au moins un).",
+  p06: "Avec autoAck=false, un message livré reste Unacked jusqu'au basicAck. basicNack ou basicReject avec requeue=false le retire de la file. Si le consumer meurt avant l'ACK, le broker relivre le message (redelivered=true).",
+  p07: "Pour survivre à un redémarrage du broker, il faut trois choses : un exchange durable, une queue durable et un message persistant (deliveryMode 2).",
+  p08: "Plusieurs consumers sur une même queue se partagent les messages à tour de rôle. basicQos(n) limite à n les messages non acquittés par consumer : le plus rapide en reçoit davantage.",
+  p09: "Avec les publisher confirms, le broker confirme au Producer qu'il a pris le message en charge. Ce n'est pas l'ACK d'un consumer : il ne dit rien du traitement.",
+  p10: "Un message rejeté (requeue=false) ou expiré (TTL) part vers l'exchange indiqué par x-dead-letter-exchange. Une queue d'attente avec TTL qui renvoie vers la queue d'origine donne un retry différé ; l'en-tête x-death compte les tentatives.",
+  p11: "Méthode : lire les logs, observer le broker (routage, messages Unacked, channels fermés), corriger une cause à la fois, puis relancer."
+};
+const API = [
+  ['Connexion', 'ConnectionFactory factory = new ConnectionFactory();\nfactory.setHost("localhost");\nConnection connection = factory.newConnection();\nChannel channel = connection.createChannel();'],
+  ['Topologie', 'channel.exchangeDeclare(nom, BuiltinExchangeType.TOPIC, durable);\nchannel.queueDeclare(nom, durable, exclusive, autoDelete, arguments);\nchannel.queueBind(queue, exchange, bindingKey);'],
+  ['Publier', 'channel.basicPublish(exchange, routingKey, props, body);\n"texte".getBytes(StandardCharsets.UTF_8)\nMessageProperties.PERSISTENT_TEXT_PLAIN'],
+  ['Consommer', 'channel.basicQos(prefetchCount);\nchannel.basicConsume(queue, autoAck, deliverCallback, consumerTag -> { });\nnew String(delivery.getBody(), StandardCharsets.UTF_8)\ndelivery.getEnvelope().getDeliveryTag()'],
+  ['Acquitter', 'channel.basicAck(deliveryTag, multiple);\nchannel.basicNack(deliveryTag, multiple, requeue);\nchannel.basicReject(deliveryTag, requeue);'],
+  ['Confirms', 'channel.confirmSelect();\nchannel.waitForConfirmsOrDie(timeoutMs);']
+];
+function renderExercise() {
+  const ex = cur(), st = stOf(ex), v = $('#view');
+  let ws = '';
+  if (ex.kind === 'order') ws = orderHTML(ex, st);
+  else if (ex.kind === 'blanks') ws = blanksHTML(ex, st);
+  else if (ex.kind === 'editor') ws = editorHTML(ex, st);
+  else ws = builderHTML(ex, st);
+  const ctl = ex.controls ? `<div class="ctls"><h4>Configuration du scénario</h4>${ex.controls.map(c => c.type === 'select'
+    ? `<label class="ctl">${esc(c.label)} <select data-ctl="${c.id}">${c.options.map(([v2, l]) => `<option value="${v2}">${esc(l)}</option>`).join('')}</select></label>`
+    : `<label class="ctl">${esc(c.label)} <input type="number" data-ctl="${c.id}" min="${c.min}" max="${c.max}" step="100"></label>`).join('')}</div>` : '';
+  v.innerHTML = `<div class="edwrap"><div class="ws">${ws}</div>${ex.note ? `<div class="note">${esc(ex.note)}</div>` : ''}${ctl}</div>`;
+  bindWorkspace(ex, st);
+  for (const el of $$('[data-ctl]', v)) {
+    el.value = st.controls[el.dataset.ctl];
+    el.addEventListener('change', () => { let x = el.value; if (el.type === 'number') x = String(Math.max(+el.min, Math.min(+el.max, +x || +el.min))); el.value = x; st.controls[el.dataset.ctl] = x; touch(ex); });
+  }
+  renderEdbar();
+}
+/* ---------------- Exercism-style editor chrome (markup from exercism.org, AGPL-3.0) */
+const svgURI = (inner, vb, extra) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb || '0 0 24 24'}" fill="none" stroke="#130B43" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"${extra || ''}>${inner}</svg>`);
+const IC = {
+  back: svgURI('<path d="M23.25 12H.75M11.25 1.5.75 12l10.5 10.5"/>'),
+  overview: svgURI('<rect x="1" y="1" width="9" height="12" rx="1.5"/><rect x="14" y="1" width="9" height="6" rx="1.5"/><rect x="1" y="17" width="9" height="6" rx="1.5"/><rect x="14" y="11" width="9" height="12" rx="1.5"/>'),
+  exercises: svgURI('<path d="M5 7v10M19 7v10M2 9v6M22 9v6M5 12h14"/>'),
+  info: svgURI('<circle cx="12" cy="12" r="11"/><path d="M12 17v-6M12 7.5v.5"/>'),
+  practice: svgURI('<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="5"/><path d="m12 12 9-9M18 3h3v3"/>', null, ' stroke="#fff"'),
+  students: svgURI('<circle cx="8" cy="7" r="4"/><path d="M1 22a7 7 0 0 1 14 0M16 3a4 4 0 0 1 0 8M19 15a6 6 0 0 1 4 7"/>'),
+  chevR: svgURI('<path d="m6 1.5 10.5 10.5L6 22.5"/>'),
+  chevD: svgURI('<path d="M1.5 6 12 16.5 22.5 6"/>'),
+  arrowR: svgURI('<path d="M.75 12h22.5M12.75 22.5 23.25 12 12.75 1.5"/>', null, ' stroke="#2E57E8"'),
+  check: svgURI('<circle cx="12" cy="12" r="11" fill="#59D2AE" stroke="none"/><path d="m16.5 8-5.6 8-2.9-3.4" stroke="#130B43"/>'),
+  passed: svgURI('<circle cx="12" cy="12" r="11" stroke="#43B593"/><path d="m16.5 8-5.6 8-2.9-3.4" stroke="#43B593"/>'),
+  failed: svgURI('<circle cx="12" cy="12" r="11" stroke="#EB5757"/><path d="m8 8 8 8M16 8l-8 8" stroke="#EB5757"/>'),
+  instructions: svgURI('<rect x="3" y="2" width="18" height="21" rx="2"/><path d="M7 7h10M7 11h10M7 15h6"/>'),
+  tests: svgURI('<path d="M8 2v6L3 20a2 2 0 0 0 2 3h14a2 2 0 0 0 2-3L16 8V2M6 2h12M6.5 14h11"/>'),
+  results: svgURI('<rect x="2" y="2" width="20" height="20" rx="2"/><path d="m6 12 4 4 8-8"/>'),
+  broker: svgURI('<path d="M2 7h15M13 3l4 4-4 4M22 17H7M11 13l-4 4 4 4"/>'),
+  help: svgURI('<circle cx="12" cy="12" r="11"/><path d="M9 9a3 3 0 1 1 4 2.8c-.6.3-1 .9-1 1.6V15M12 18.5v.5"/>'),
+  run: svgURI('<circle cx="12" cy="12" r="11"/><path d="M9.5 8v8l6.5-4z"/>'),
+  enter: svgURI('<path d="M21 4v8a3 3 0 0 1-3 3H4M8 11l-4 4 4 4"/>'),
+  play: svgURI('<path d="M7 4v16l13-8z"/>'),
+  reset: svgURI('<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/>'),
+  restore: svgURI('<path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'),
+  more: svgURI('<circle cx="4" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="20" cy="12" r="1.5"/>'),
+  balloons: svgURI('<ellipse cx="22" cy="20" rx="12" ry="14" fill="#FF6B6B" stroke="#130B43"/><ellipse cx="40" cy="22" rx="11" ry="13" fill="#59D2AE" stroke="#130B43"/><ellipse cx="31" cy="30" rx="10" ry="12" fill="#FAE54E" stroke="#130B43"/><path d="M22 34c0 8 4 12 9 18M40 35c0 7-4 11-9 17M31 42v10"/>', '0 0 62 62'),
+  search: svgURI('<circle cx="10" cy="10" r="8.5"/><path d="m16.5 16.5 6.5 6.5"/>'),
+  lock: svgURI('<rect x="4" y="10" width="16" height="12" rx="2"/><path d="M7.5 10V7a4.5 4.5 0 0 1 9 0v3"/>'),
+  download: svgURI('<path d="M12 2v14M6 10l6 6 6-6M3 21h18"/>')
+};
+const img = (src, cls, alt) => `<img alt="${esc(alt || '')}" class="c-icon${cls ? ' ' + cls : ''}" src="${src}">`;
+const exIconURI = (ex) => { const L = LESSONS[ex.id] || {}; return svgURI(`<circle cx="24" cy="24" r="24" fill="${L.color || '#eef0f6'}" stroke="none"/><g stroke="#3d2f9e" stroke-width="2.4" transform="translate(4.8 4.8) scale(.8)">${ICON_PATHS[L.icon] || ''}</g>`, '0 0 48 48'); };
+const TRACK_URI = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path d="M32 3 57 17.5v29L32 61 7 46.5v-29z" fill="#fff" stroke="#e5532d" stroke-width="3"/><path d="M21 44V20h7v9h8v-9h7v24h-7v-8h-8v8z" fill="#ff6600"/></svg>');
+const WORDMARK_URI = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 150 32"><path d="M15 2 28 9.5v15L15 32 2 24.5v-15z" fill="#fff" stroke="#130B43" stroke-width="2.4"/><path d="M10 23V11h3.5v4.5h3V11H20v12h-3.5v-4h-3v4z" fill="#ff6600"/><text x="36" y="23" font-family="Poppins,sans-serif" font-weight="700" font-size="19" fill="#130B43">RabbitLab</text></svg>');
+const FACE_URI = TRACK_URI;
+const trophyURI = (t, on) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">${trophySVG(t, on).replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '')}</svg>`);
+const avatarURI = (ini) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8B7EE8"/><stop offset="1" stop-color="#604FCD"/></linearGradient></defs><rect width="40" height="40" fill="url(#g)"/><text x="20" y="25" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="600" font-size="14" fill="#fff">${esc(ini)}</text></svg>`);
+const ED_CLASS = { completed: '--completed', in_progress: '--started', available: '--available', locked: '--locked' };
+const TAG_CLASS = { completed: '--completed', in_progress: '--in-progress', available: '--available', locked: '--locked' };
+
+function renderTabs() {
+  const ex = cur(); const t = $('#tabs'); if (!t) return;
+  t.innerHTML = `<button class="c-tab selected" role="tab" aria-selected="true" tabindex="0">${esc(ex.file === 'Projet complet' ? 'src/main/java/tp/orders/OrderSystem.java' : 'src/main/java/tp/orders/' + ex.file)}</button>`;
+}
+function renderEdbar() {
+  const ex = cur(), st = stOf(ex), bar = $('#edbar'); if (!bar) return;
+  const passed = st.results && st.results.every(x => x.ok);
+  const runs = ex.runs.map(r => `<button type="button" class="btn-enhanced btn-s rl-run" data-run="${r.id}" title="Exécuter dans le broker simulé">${img(IC.play)}<span>${esc(r.label)}</span></button>`).join('');
+  bar.innerHTML = `<button type="button" class="btn-enhanced btn-s !ms-0 me-auto ask-chatgpt-btn" id="eb-hint">${img(IC.help, '', '')}<span>Bloqué ? Obtenir de l'aide</span></button>
+    ${runs}
+    <div class="run-tests-btn"><button type="button" class="btn-enhanced btn-s" id="eb-test" aria-keyshortcuts="Control+Enter">${img(IC.run)}<span>Lancer les tests</span><span class="c-shortcut-keys kb-shortcut" aria-hidden="true"><span class="--modifier">Ctrl</span>${img(IC.enter)}</span></button></div>
+    <div class="submit-btn"><button type="button" class="btn-primary btn-s" id="eb-submit"${passed ? '' : ' disabled'}><span>Soumettre</span></button></div>`;
+  for (const b of $$('[data-run]', bar)) b.onclick = () => doRun(b.dataset.run);
+  $('#eb-test').onclick = doTests;
+  $('#eb-submit').onclick = () => { if (!(st.results && st.results.every(x => x.ok))) return; st.submitted = Date.now(); save(); toast(`Partie ${ex.num} soumise.`); go('#/ex/' + ex.id); };
+  $('#eb-hint').onclick = () => { showHint(); setPanel('instr'); setTimeout(() => { const h = $('#hintbox'); if (h) h.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 30); };
+}
+function setPanel(k) {
+  view.panel = k;
+  for (const t of $$('#ptabs .c-tab')) { const on = t.dataset.p === k; t.classList.toggle('selected', on); t.setAttribute('aria-selected', on); }
+  for (const p of $$('#pview .--tab-panel')) p.style.display = p.id === 'p-' + k ? '' : 'none';
+}
+function renderPanel() {
+  const ex = cur(), st = stOf(ex), L = LESSONS[ex.id] || {};
+  if (!$('#ptabs')) return;
+  const r = st.results;
+  $('#ptabs').innerHTML = [['instr', 'Instructions', IC.instructions], ['tests', 'Tests', IC.tests], ['results', 'Résultats', IC.results], ['broker', 'Broker', IC.broker]]
+    .map(([k, l, i]) => `<button class="c-tab" role="tab" data-p="${k}" aria-selected="false">${img(i)}<span data-text="${l}">${l}</span>${k === 'results' && r ? `<span class="count">${r.filter(x => x.ok).length}/${r.length}</span>` : k === 'broker' && live[ex.id] ? `<span class="count">${live[ex.id].b.events.length}</span>` : ''}</button>`).join('');
+  for (const t of $$('#ptabs .c-tab')) t.onclick = () => setPanel(t.dataset.p);
+  $('#p-instr').innerHTML = `<section class="instructions-pane"><div class="c-textual-content --base">
+    <h2>Introduction</h2>${(L.lesson || []).map(p => `<p>${esc(p)}</p>`).join('')}
+    <p class="rl rl-rappel"><strong>Rappel :</strong> ${esc(RAPPEL[ex.id] || '')}</p>
+    <div class="instructions"><h2>Instructions</h2><div class="content">
+      <p>${esc(ex.brief)}</p>${ex.scenarioText ? `<p>${esc(ex.scenarioText)}</p>` : ''}
+      ${ex.logs ? `<h3>Journal de production</h3><pre class="rl"><code>${ex.logs.map(l => esc(l)).join('\n')}</code></pre>` : ''}
+      <h3>Tâches</h3><ol>${ex.goals.map(g => `<li>${esc(g)}</li>`).join('')}</ol>
+      <h3>Aide-mémoire : API Java RabbitMQ</h3>${API.map(([t, c]) => `<h4>${t}</h4><pre class="rl"><code>${c.split('\n').map(hl).join('\n')}</code></pre>`).join('')}
+      <h3 id="hintbox-h">Bloqué ?</h3><div id="hintbox"></div>
+    </div></div></div></section>`;
+  const testLines = [`// verifier("Partie ${ex.num}") : votre code est relancé dans un broker simulé neuf`, '']
+    .concat(...ex.goals.map((g, i) => [`@Test // ${i + 1}`, `void tache${i + 1}() {`, `    // ${g}`, '}', '']));
+  $('#p-tests').innerHTML = `<div class="tests c-code-pane"><pre><code class="rl"><ul>${testLines.map((l, i) => `<li><div class="idx">${i + 1}</div><div class="loc">${hl(l) || ' '}</div></li>`).join('')}</ul></code></pre></div>`;
+  $('#p-results').innerHTML = `<section class="results"><div id="tout"></div></section>`;
+  $('#p-broker').innerHTML = `<div class="rl rl-broker"><div class="obox">
+      <div class="ohead"><span class="otitle">Topologie</span><span id="topo-tag" class="chip"></span><span class="spacer"></span>
+        <span class="kernel" id="kernel" title="Le broker et Java sont simulés dans le navigateur : aucun réseau."><span class="kdot"></span><span id="kstate">Broker simulé · prêt</span></span>
+        <div class="replay"><button class="btn small" id="rp-play" title="Rejouer l'animation">▶</button><span class="clock" id="rp-clock">t = 0,0 s</span>
+        <input type="range" class="scrub" id="rp-scrub" min="0" max="0" value="0" aria-label="Position dans l'exécution">
+        <select id="rp-speed" aria-label="Vitesse"><option value="0.5">×0,5</option><option value="1">×1</option><option value="2">×2</option><option value="4">×4</option></select>
+        <button class="btn small" id="rp-skip" title="Aller à la fin">⏭</button></div></div>
+      <div id="topo"></div>
+      <div class="ofoot"><div class="legend"><span><i style="background:var(--orange)"></i>Ready</span><span><i style="border:1.5px solid var(--yellow)"></i>Unacked</span><span><i style="background:#9db6e3"></i>publication</span><span><i style="background:#e0965f"></i>dead-letter</span></div><div class="conns" id="conns"></div></div>
+    </div><div class="obox logs-box"><div class="ltabs" id="btabs"></div><div id="out"></div></div></div>`;
+  $('#rp-speed').value = String(replayState.speed);
+  $('#rp-play').onclick = () => { if (replayState.s) replay(replayState.s, replayState.from, true); };
+  $('#rp-skip').onclick = () => { replayState.skip = true; };
+  $('#rp-speed').onchange = (e) => { replayState.speed = +e.target.value; };
+  $('#rp-scrub').oninput = (e) => { replayState.token++; replayState.playing = false; showAt(+e.target.value); };
+  renderHints(); renderBottom(); renderTests(); renderTopo();
+  setPanel(view.panel || 'instr');
+  renderEdbar();
+}
+function renderHints() {
+  const ex = cur(), st = stOf(ex), box = $('#hintbox'); if (!box) return;
+  box.innerHTML = ex.hints.map((h, i) => i < st.hints
+    ? `<details class="c-details rl-hint" open><summary><strong>Indice ${i + 1}</strong></summary><p>${esc(h)}</p></details>`
+    : i === st.hints ? `<p><button type="button" class="btn-secondary btn-s" id="hint-more">Afficher l'indice ${i + 1}</button></p>` : '').join('');
+  if ($('#hint-more')) $('#hint-more').onclick = showHint;
+}
+function renderTests() {
+  const ex = cur(), st = stOf(ex), box = $('#tout'); if (!box) return;
+  const r = st.results;
+  if (!r) { box.innerHTML = `<div class="c-test-run"><div class="rl rl-empty">${img(IC.run)}<p>Cliquez sur <strong>Lancer les tests</strong> (Ctrl+Entrée). Votre code est relancé dans un broker simulé neuf, puis son comportement est vérifié.</p></div></div>`; return; }
+  const ok = r.filter(x => x.ok), ko = r.filter(x => !x.ok && !x.skip), sk = r.filter(x => !x.ok && x.skip), all = r.every(x => x.ok);
+  const item = (t) => { const i = r.indexOf(t) + 1, cls = t.ok ? 'pass' : t.skip ? 'error' : 'fail';
+    return `<details class="c-details c-test-summary ${cls}"${!t.ok && t === (ko[0] || sk[0]) ? ' open' : ''}><summary class="--summary"><div class="--summary-inner"><div class="--status"><div class="--dot"></div><span>${t.ok ? 'Réussi' : t.skip ? 'Non exécuté' : 'Échec'}</span></div><div class="--summary-details"><div class="--summary-idx">Test ${i}</div><div class="--summary-name">${esc(t.name)}</div></div>${img(IC.chevR, '--closed-icon')}${img(IC.chevD, '--open-icon')}</div></summary>
+      <div class="--explanation"><div class="--info"><h3>${t.ok ? 'Résultat' : 'Ce qui a été observé'}</h3><pre>${esc(t.msg || 'Comportement conforme.')}</pre></div></div></details>`; };
+  const group = (list, label, icon, open) => list.length ? `<details class="tests-group c-details"${open ? ' open' : ''}><summary class="tests-group-summary"><div class="--summary-inner">${img(icon, 'indicator')}${label}${img(IC.chevR, '--closed-icon')}${img(IC.chevD, '--open-icon')}</div></summary>${list.map(item).join('')}</details>` : '';
+  box.innerHTML = `<div class="c-test-run">
+    <div class="progress ${all ? 'passed' : 'failed'}"><div class="bar" style="width:${Math.round(100 * ok.length / r.length)}%"></div></div>
+    <div class="summary-status ${all ? 'passed' : 'failed'}" role="status"><span class="--dot"></span>${all ? 'Tous les tests sont réussis' : `${ko.length + sk.length} test${ko.length + sk.length > 1 ? 's' : ''} en échec`}</div>
+    ${all ? `<div class="success-box"><img alt="" class="c-icon" src="${IC.balloons}"><div class="content"><h3>Bravo ! Vous avez résolu l'exercice.</h3><p>Vous pouvez encore améliorer votre code ou, si c'est terminé, soumettre la partie pour l'intégrer au projet et passer à la suite.</p><div class="submit-btn"><button type="button" class="btn-primary btn-s" id="v-submit"><span>Soumettre</span></button></div></div></div>`
+      : `<p class="rl rl-attempt">${ok.length}/${r.length} tests réussis · tentative n° ${st.attempts}. Lisez le premier échec, exécutez votre code pour observer le broker, corrigez, puis relancez les tests.</p>`}
+    <div class="tests-grouped-by-status">
+      ${group(ko, `${ko.length} test${ko.length > 1 ? 's' : ''} en échec`, IC.failed, true)}
+      ${group(sk, `${sk.length} test${sk.length > 1 ? 's' : ''} non exécuté${sk.length > 1 ? 's' : ''}`, IC.failed, !ko.length)}
+      ${group(ok, `${ok.length} test${ok.length > 1 ? 's' : ''} réussi${ok.length > 1 ? 's' : ''}`, IC.passed, all)}
+    </div></div>`;
+  if ($('#v-submit')) $('#v-submit').onclick = () => $('#eb-submit').click();
+}
+function renderVerdict() { renderTests(); }
+
+
+/* ---------------- blanks */
+function blanksHTML(ex, st) {
+  const rows = []; let n = 0, ctxRun = [];
+  const flush = () => {
+    if (!ctxRun.length) return;
+    const first = n - ctxRun.length + 1;
+    const label = ctxRun.length >= 3 ? `▸ ${ctxRun.length} lignes de code fourni` : null;
+    if (label) rows.push(`<div class="fold" data-fold>${label}</div><div class="folded" hidden>${ctxRun.map((l, i) => row(first + i, hl(l), 'ctx')).join('')}</div>`);
+    else rows.push(ctxRun.map((l, i) => row(first + i, hl(l), 'ctx')).join(''));
+    ctxRun = [];
+  };
+  ex.template.forEach((raw) => {
+    n++;
+    if (raw.startsWith('~')) { ctxRun.push(raw.slice(1)); return; }
+    flush(); rows.push(row(n, lineHTML(ex, raw), raw.trim() === '' ? 'blank-line' : '', n));
+  });
+  flush();
+  return `<h4>${esc(ex.file)}</h4><div class="code" id="codebox">${rows.join('')}</div>`;
+}
+const row = (n, html, cls, ln) => `<div class="row ${cls || ''}" data-ln="${ln || n}"><span class="n">${n}</span><span class="c">${html}</span></div>`;
+
+/* ---------------- ordering */
+function orderHTML(ex, st) {
+  let n = 0; const rows = [];
+  const pre = ex.prefix || [];
+  const ctxCount = pre.filter(l => l.startsWith('~')).length;
+  if (ctxCount >= 3) rows.push(`<div class="fold" data-fold>▸ ${ctxCount} lignes de code fourni</div><div class="folded" hidden>`);
+  pre.forEach((raw, i) => { n++; const ctx = raw.startsWith('~'); rows.push(row(n, lineHTML(ex, ctx ? raw.slice(1) : raw), ctx ? 'ctx' : '', 'p' + i)); if (ctxCount >= 3 && i === ctxCount - 1) rows.push('</div>'); });
+  rows.push(`<div class="zone" data-zone="order">${st.order.length ? st.order.map(id => { n++; return blockHTML(ex, id, n, 'order'); }).join('') : '<div class="empty">Glissez ici les instructions, dans l\'ordre d\'exécution.</div>'}</div>`);
+  (ex.suffix || []).forEach((raw, i) => { n++; rows.push(row(n, lineHTML(ex, raw.replace(/^~/, '')), raw.startsWith('~') ? 'ctx' : '', 's' + i)); });
+  let pool = '';
+  if (ex.pool) pool = `<h4 style="margin-top:12px">Instructions disponibles</h4><div class="code zone pool-zone" data-zone="pool">${st.pool.length ? st.pool.map(id => blockHTML(ex, id, '', 'pool')).join('') : '<div class="empty">Toutes les instructions sont placées.</div>'}</div>`;
+  return `<h4>${esc(ex.file)} <span style="text-transform:none;letter-spacing:0;font-weight:400;color:var(--dim)">— glissez avec ⋮⋮ ou utilisez ↑ ↓</span></h4><div class="code" id="codebox">${rows.join('')}</div>${pool}`;
+}
+function blockHTML(ex, id, n, zone) {
+  const b = ex.blocks.find(x => x.id === id);
+  const tools = zone === 'order'
+    ? `<button data-mv="-1" title="Monter" aria-label="Monter">↑</button><button data-mv="1" title="Descendre" aria-label="Descendre">↓</button>${ex.pool ? '<button data-out title="Retirer du code">retirer</button>' : ''}`
+    : '<button data-in title="Ajouter à la fin du code">insérer</button>';
+  return `<div class="row blk" data-blk="${id}" data-zone="${zone}" data-ln="b-${id}"><span class="n">${n}</span><span class="handle" draggable="true" title="Glisser">⋮⋮</span><span class="c">${lineHTML(ex, b.code)}</span><span class="tools">${tools}</span></div>`;
+}
+function bindOrder(ex, st) {
+  const v = $('#view');
+  const rerender = () => { clearErr(); touch(ex); const y = $('#view').scrollTop; renderExercise(); $('#view').scrollTop = y; };
+  for (const blk of $$('.blk', v)) {
+    const id = blk.dataset.blk;
+    for (const b of $$('[data-mv]', blk)) b.onclick = () => { const i = st.order.indexOf(id), j = i + +b.dataset.mv; if (j < 0 || j >= st.order.length) return; st.order.splice(i, 1); st.order.splice(j, 0, id); rerender(); };
+    const out = $('[data-out]', blk); if (out) out.onclick = () => { st.order = st.order.filter(x => x !== id); st.pool.push(id); rerender(); };
+    const inn = $('[data-in]', blk); if (inn) inn.onclick = () => { st.pool = st.pool.filter(x => x !== id); st.order.push(id); rerender(); };
+    const h = $('.handle', blk);
+    h.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', id); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setDragImage(blk, 20, 11); } catch (_) { } setTimeout(() => blk.classList.add('dragging'), 0); });
+    h.addEventListener('dragend', () => { blk.classList.remove('dragging'); $$('.drop-mark').forEach(m => m.remove()); $$('.zone.over').forEach(z => z.classList.remove('over')); });
+  }
+  for (const zone of $$('.zone', v)) {
+    const idxAt = (y) => { const rows = $$('.blk:not(.dragging)', zone); let i = 0; for (const r of rows) { const bb = r.getBoundingClientRect(); if (y > bb.top + bb.height / 2) i++; } return i; };
+    zone.addEventListener('dragover', (e) => {
+      e.preventDefault(); e.dataTransfer.dropEffect = 'move'; zone.classList.add('over');
+      $$('.drop-mark').forEach(m => m.remove());
+      const rows = $$('.blk:not(.dragging)', zone), i = idxAt(e.clientY), mark = document.createElement('div'); mark.className = 'drop-mark';
+      if (rows[i]) zone.insertBefore(mark, rows[i]); else zone.appendChild(mark);
+    });
+    zone.addEventListener('dragleave', (e) => { if (!zone.contains(e.relatedTarget)) { zone.classList.remove('over'); $$('.drop-mark', zone).forEach(m => m.remove()); } });
+    zone.addEventListener('drop', (e) => {
+      e.preventDefault(); const id = e.dataTransfer.getData('text/plain'); if (!ex.blocks.some(b => b.id === id)) return;
+      const target = zone.dataset.zone; const visible = $$('.blk:not(.dragging)', zone).map(r => r.dataset.blk); const i = idxAt(e.clientY);
+      const before = visible[i];
+      st.order = st.order.filter(x => x !== id); st.pool = st.pool.filter(x => x !== id);
+      const arr = target === 'order' ? st.order : st.pool;
+      const at = before ? arr.indexOf(before) : arr.length; arr.splice(at < 0 ? arr.length : at, 0, id);
+      rerender();
+    });
+  }
+}
+
+/* ---------------- editor */
+function editorHTML(ex, st) {
+  const pre = ex.prelude || [];
+  return `<h4>${esc(ex.file)} <span style="text-transform:none;letter-spacing:0;font-weight:400;color:var(--dim)">— éditeur avec analyseur Java contrôlé</span></h4>
+    <div class="code" style="border-bottom-left-radius:0;border-bottom-right-radius:0;border-bottom:0;padding-bottom:2px"><div class="fold" data-fold>▸ ${esc(ex.context || pre.length + ' lignes de contexte')}</div><div class="folded" hidden>${pre.map((l, i) => row(i + 1, hl(l), 'ctx')).join('')}</div></div>
+    <div class="editor" id="editor" style="border-top-left-radius:0;border-top-right-radius:0"><div class="gut" id="gut"></div><div class="area" id="area"><pre id="hl" aria-hidden="true"></pre><textarea id="ta" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Code Java"></textarea></div></div>
+    <div class="note">L'éditeur n'exécute pas une vraie JVM : il analyse un sous-ensemble de Java (déclarations, lambdas, try/catch, if/else, appels de l'API RabbitMQ du TP) et signale ce qu'il ne sait pas simuler. Bouton « ? » en haut de l'éditeur pour le détail.</div>`;
+}
+function bindEditor(ex, st) {
+  const ta = $('#ta'), pre = $('#hl'), gut = $('#gut'), area = $('#area');
+  const off = (ex.prelude || []).length;
+  const paint = () => {
+    const lines = ta.value.split('\n'); const el = view.errLine != null ? view.errLine - off : -1;
+    pre.innerHTML = lines.map((l, i) => `<span class="el${i + 1 === el ? ' err' : ''}">${hl(l) || ' '}</span>`).join('\n') + '\n';
+    gut.innerHTML = lines.map((_, i) => `<div class="${i + 1 === el ? 'err' : ''}">${off + i + 1}</div>`).join('');
+    ta.style.height = 'auto'; ta.style.height = Math.max(ta.scrollHeight, lines.length * 20 + 16) + 'px';
+    ta.style.width = 'auto'; ta.style.width = Math.max(area.clientWidth, ta.scrollWidth) + 'px';
+  };
+  ta.value = st.code; paint();
+  ta.addEventListener('input', () => { st.code = ta.value; view.errLine = null; paint(); touch(ex); });
+  area.addEventListener('scroll', () => { gut.scrollTop = area.scrollTop; });
+  ta.addEventListener('keydown', (e) => {
+    if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); const s = ta.selectionStart; ta.setRangeText('    ', s, ta.selectionEnd, 'end'); ta.dispatchEvent(new Event('input')); }
+    if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault(); const s = ta.selectionStart; const lineStart = ta.value.lastIndexOf('\n', s - 1) + 1;
+      const indent = /^\s*/.exec(ta.value.slice(lineStart, s))[0] + (/[{(]\s*$/.test(ta.value.slice(lineStart, s)) ? '    ' : '');
+      ta.setRangeText('\n' + indent, s, ta.selectionEnd, 'end'); ta.dispatchEvent(new Event('input'));
+    }
+  });
+  editorPaint = paint;
+}
+let editorPaint = null;
+
+/* ---------------- builder */
+function builderHTML(ex, st) {
+  const m = st.model;
+  const exOpts = (sel) => `<option value="">— exchange —</option>${m.exchanges.map(x => `<option${x.name === sel ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}`;
+  const qOpts = (sel, none) => `<option value="">${none || '— file —'}</option>${m.queues.map(q => `<option${q.name === sel ? ' selected' : ''}>${esc(q.name)}</option>`).join('')}`;
+  const code = RL.builderLines(m);
+  return `<div class="builder">
+    <div class="bcard"><h4>Exchanges <button class="btn small" data-add="ex">+ Exchange</button></h4>
+      ${m.exchanges.length ? m.exchanges.map((x, i) => `<div class="brow"><input type="text" class="grow" data-f="ex.${i}.name" value="${esc(x.name)}" placeholder="nom" spellcheck="false" aria-label="Nom de l'exchange">
+        <select data-f="ex.${i}.type" aria-label="Type">${['direct', 'fanout', 'topic', 'headers'].map(t => `<option${t === x.type ? ' selected' : ''}>${t}</option>`).join('')}</select>
+        <label><input type="checkbox" data-f="ex.${i}.durable"${x.durable ? ' checked' : ''}> durable</label><button class="del" data-del="ex.${i}" title="Supprimer" aria-label="Supprimer">×</button></div>`).join('') : '<div class="bempty">Aucun exchange déclaré.</div>'}</div>
+    <div class="bcard"><h4>Files <button class="btn small" data-add="q">+ File</button></h4>
+      ${m.queues.length ? m.queues.map((q, i) => `<div class="brow"><input type="text" class="grow" data-f="q.${i}.name" value="${esc(q.name)}" placeholder="nom" spellcheck="false" aria-label="Nom de la file">
+        <label><input type="checkbox" data-f="q.${i}.durable"${q.durable ? ' checked' : ''}> durable</label><button class="del" data-del="q.${i}" title="Supprimer" aria-label="Supprimer">×</button></div>`).join('') : '<div class="bempty">Aucune file.</div>'}</div>
+    <div class="bcard wide"><h4>Bindings <button class="btn small" data-add="b">+ Binding</button></h4>
+      ${m.bindings.length ? m.bindings.map((b, i) => `<div class="brow"><select class="grow" data-f="b.${i}.ex" aria-label="Exchange">${exOpts(b.ex)}</select><span class="arrow">→</span><select class="grow" data-f="b.${i}.q" aria-label="File">${qOpts(b.q)}</select>
+        <input type="text" class="grow" data-f="b.${i}.key" value="${esc(b.key)}" placeholder="binding key" spellcheck="false" aria-label="Binding key"><button class="del" data-del="b.${i}" title="Supprimer" aria-label="Supprimer">×</button></div>`).join('') : '<div class="bempty">Aucun binding.</div>'}</div>
+    <div class="bcard wide"><h4>Branchements</h4>
+      <div class="brow"><span class="grow">OrderProducer publie sur</span><select class="grow" data-f="target" aria-label="Exchange du Producer">${exOpts(m.target)}</select></div>
+      ${Object.keys(m.consumers).map(c => `<div class="brow"><span class="grow">${c} consomme</span><select class="grow" data-f="cons.${c}" aria-label="File de ${c}">${qOpts(m.consumers[c], '— non branché —')}</select></div>`).join('')}</div>
+  </div>
+  <h4 style="margin-top:12px">RabbitConfig.java — code généré par votre architecture</h4>
+  <div class="code">${row(1, '<span class="cm">// connexion et channel : Partie 01</span>', 'ctx')}${code.length ? code.map((l, i) => row(i + 2, hl(l))).join('') : row(2, '<span class="cm">// rien à déclarer pour l\'instant</span>', 'ctx')}</div>`;
+}
+function bindBuilder(ex, st) {
+  const v = $('#view'), m = st.model;
+  const rerender = (keepFocus) => { touch(ex); clearErr(); const y = v.scrollTop; renderExercise(); v.scrollTop = y; renderTopo(); if (keepFocus) { const el = $(`[data-f="${keepFocus}"]`); if (el) { el.focus(); const n = el.value.length; try { el.setSelectionRange(n, n); } catch (_) { } } } };
+  for (const b of $$('[data-add]', v)) b.onclick = () => {
+    const k = b.dataset.add;
+    if (k === 'ex') m.exchanges.push({ name: '', type: 'direct', durable: true });
+    if (k === 'q') m.queues.push({ name: '', durable: true });
+    if (k === 'b') m.bindings.push({ ex: (m.exchanges[0] || {}).name || '', q: '', key: '' });
+    rerender();
+  };
+  for (const b of $$('[data-del]', v)) b.onclick = () => {
+    const [k, i] = b.dataset.del.split('.');
+    if (k === 'ex') { const name = m.exchanges[+i].name; m.exchanges.splice(+i, 1); m.bindings = m.bindings.filter(x => x.ex !== name); if (m.target === name) m.target = ''; }
+    if (k === 'q') { const name = m.queues[+i].name; m.queues.splice(+i, 1); m.bindings = m.bindings.filter(x => x.q !== name); for (const c in m.consumers) if (m.consumers[c] === name) m.consumers[c] = ''; }
+    if (k === 'b') m.bindings.splice(+i, 1);
+    rerender();
+  };
+  for (const el of $$('[data-f]', v)) {
+    const f = el.dataset.f;
+    const apply = () => {
+      const val = el.type === 'checkbox' ? el.checked : el.value.trim();
+      const p = f.split('.');
+      if (p[0] === 'target') m.target = val;
+      else if (p[0] === 'cons') m.consumers[p[1]] = val;
+      else {
+        const arr = p[0] === 'ex' ? m.exchanges : p[0] === 'q' ? m.queues : m.bindings, obj = arr[+p[1]];
+        if (p[2] === 'name' && obj.name !== val) { // keep references consistent when renaming
+          const old = obj.name;
+          if (p[0] === 'ex') { m.bindings.forEach(b => { if (b.ex === old) b.ex = val; }); if (m.target === old) m.target = val; }
+          if (p[0] === 'q') { m.bindings.forEach(b => { if (b.q === old) b.q = val; }); for (const c in m.consumers) if (m.consumers[c] === old) m.consumers[c] = val; }
+        }
+        obj[p[2]] = val;
+      }
+    };
+    if (el.tagName === 'INPUT' && el.type === 'text') { el.addEventListener('input', () => { apply(); touch(ex); renderTopo(); }); el.addEventListener('change', () => setTimeout(() => { if (document.body.contains(el)) rerender(); }, 0)); }
+    else el.addEventListener('change', () => { apply(); rerender(); });
+  }
+}
+
+function bindWorkspace(ex, st) {
+  const v = $('#view');
+  for (const f of $$('[data-fold]', v)) f.onclick = () => { const box = f.nextElementSibling; box.hidden = !box.hidden; f.textContent = (box.hidden ? '▸' : '▾') + f.textContent.slice(1); };
+  if (ex.kind === 'order') { bindBlanks(v, ex); bindOrder(ex, st); }
+  else if (ex.kind === 'blanks') bindBlanks(v, ex);
+  else if (ex.kind === 'editor') bindEditor(ex, st);
+  else bindBuilder(ex, st);
+  markErr();
+}
+function lineKeyFor(ex, line) {
+  const p = RL.buildProgram(ex, stOf(ex));
+  if (!p.map) return null;
+  const e = p.map[line - 1]; if (!e) return null;
+  if (e.kind === 'tpl') return String(e.i + 1);
+  if (e.kind === 'prefix') return 'p' + e.i;
+  if (e.kind === 'block') return 'b-' + e.id;
+  if (e.kind === 'suffix') return 's' + e.i;
+  return null;
+}
+function markErr() {
+  const ex = cur();
+  $$('.row.err').forEach(r => r.classList.remove('err'));
+  if (view.errLine == null) { if (editorPaint && ex.kind === 'editor') editorPaint(); return; }
+  if (ex.kind === 'editor') { if (editorPaint) editorPaint(); return; }
+  const key = lineKeyFor(ex, view.errLine);
+  const r = key && $(`.row[data-ln="${key}"]`);
+  if (r) { r.classList.add('err'); const fold = r.closest('.folded'); if (fold && fold.hidden) fold.previousElementSibling.click(); }
+}
+function clearErr() { if (view.errLine != null) { view.errLine = null; markErr(); } }
+
+/* ================================================================ run & test */
+let outBuf = [];              // console lines for the current exercise session
+let evBuf = [];               // message events
+let errBuf = [];              // errors
+function clearOut() { outBuf = []; evBuf = []; errBuf = []; renderBottom(); }
+const MSG_TYPES = new Set(['publish', 'route', 'deliver', 'ack', 'nack', 'reject', 'requeue', 'deadletter', 'expire', 'discard', 'lost', 'unroutable', 'confirm', 'purge']);
+function ingest(s, from, label) {
+  outBuf.push({ cls: 'run', text: `— ${label} —` });
+  for (const e of s.b.events.slice(from)) {
+    const tm = fmtT(e.t);
+    if (e.type === 'print') outBuf.push({ cls: e.kind === 'err' ? 'err' : e.kind === 'info' ? 'info' : '', src: e.source, text: e.text, tm });
+    else if (e.type === 'error') { outBuf.push({ cls: 'err', text: e.text, tm }); errBuf.push(e); }
+    else if (e.type === 'ch.close' && e.error) { outBuf.push({ cls: 'err', text: `[broker] channel ${e.ch} de ${e.label} fermé : ${e.reason}`, tm }); errBuf.push(Object.assign({ raw: true }, e)); }
+    else if (e.type === 'consumer.exception') { outBuf.push({ cls: 'err', src: e.consumer, text: e.error, tm }); errBuf.push(Object.assign({ raw: true, text: e.error }, e)); }
+    else if (e.type === 'conn.open') outBuf.push({ cls: 'sys', text: `[broker] connexion acceptée : ${e.label} → ${e.host || 'localhost'}:5672`, tm });
+    else if (e.type === 'conn.close' && e.reason) outBuf.push({ cls: 'sys', text: `[broker] connexion fermée (${e.label}) : ${e.reason}`, tm });
+    else if (e.type === 'consumer.start') outBuf.push({ cls: 'sys', text: `[broker] ${e.label} abonné à ${e.queue} (autoAck=${e.autoAck}${e.prefetch ? ', prefetch=' + e.prefetch : ''})`, tm });
+    else if (e.type === 'consumer.crash') outBuf.push({ cls: 'info', text: `[banc de test] arrêt brutal de ${e.label}`, tm });
+    else if (e.type === 'restart.begin') outBuf.push({ cls: 'info', text: '[broker] redémarrage…', tm });
+    else if (e.type === 'restart.end') outBuf.push({ cls: 'info', text: '[broker] redémarré', tm });
+    else if (e.type === 'q.delete') outBuf.push({ cls: 'sys', text: `[broker] file ${e.name} supprimée : ${e.reason}${e.lost ? ` (${e.lost} message(s) perdus)` : ''}`, tm });
+    else if (e.type === 'ex.delete') outBuf.push({ cls: 'sys', text: `[broker] exchange ${e.name} supprimé : ${e.reason}`, tm });
+    else if (e.type === 'consumer.skipped') outBuf.push({ cls: 'sys', text: `[banc de test] ${e.label} non démarré (services arrêtés)`, tm });
+    if (MSG_TYPES.has(e.type)) evBuf.push(e);
+  }
+}
+async function doRun(runId) {
+  const ex = cur(), st = stOf(ex);
+  const before = live[ex.id], i0 = before ? before.b.events.length : 0;
+  const ctx = ctxFor(ex);
+  let res;
+  try { res = ex.run(ctx, runId) || {}; }
+  catch (e) { console.error(e); toast('Erreur interne du simulateur : ' + e.message); return; }
+  const s = live[ex.id]; if (!s) return;
+  const from = s === before ? i0 : 0;
+  if (s !== before) { outBuf = []; evBuf = []; errBuf = []; }
+  const run = ex.runs.find(r => r.id === runId);
+  ingest(s, from, run ? run.label : 'Exécution');
+  st.runs++; S.execN = (S.execN || 0) + 1; st.inN = S.execN; touch(ex);
+  view.errLine = null;
+  const err = res.r && !res.r.ok ? res.r.error : null;
+  if (err && err.line && runId !== 'producer') view.errLine = err.line;
+  markErr();
+  view.bottom = err || (errBuf.length && s.b.events.slice(from).some(e => (e.type === 'ch.close' && e.error) || e.type === 'error')) ? 'errors' : 'console';
+  if (view.tab !== 'ex') { view.tab = 'ex'; renderCenter(); }
+  renderPanel(); setPanel('broker');
+  replay(s, from, true);
+}
+function ctxFor(ex) {
+  const st = stOf(ex);
+  return { state: st, program: () => RL.buildProgram(ex, st), session: () => (live[ex.id] = live[ex.id] || RL.newSession(ex.id === 'p10' ? { retryQueue: 'payment.queue' } : undefined)), adopt: (s) => { live[ex.id] = s; } };
+}
+function doTests() {
+  const ex = cur(), st = stOf(ex);
+  let results;
+  try { results = ex.tests(ctxFor(ex)); }
+  catch (e) { console.error(e); toast('Erreur interne du simulateur : ' + e.message); return; }
+  st.attempts++; st.results = results;
+  if (!(results.length && results.every(r => r.ok))) st.fails = (st.fails || 0) + 1;
+  const ok = results.length && results.every(r => r.ok);
+  st.failed = !ok;
+  if (ok) { st.status = 'done'; st.snapshot = ex.project(st); st.doneAt = Date.now(); }
+  else st.status = 'progress';
+  save();
+  save(); renderParts(); renderCrumb();
+  renderPanel(); setPanel('results');
+  if (ok && MANDATORY.every(id => S.ex[id].status === 'done') && ex.mandatory) toast('Parcours obligatoire terminé : le projet et le rapport sont disponibles dans « Livrables ».');
+}
+
+/* ================================================================ bottom panel */
+const EVT_FR = { publish: 'publication', route: 'routage', deliver: 'livraison', ack: 'ACK', nack: 'NACK', reject: 'rejet', requeue: 'remise en file', deadletter: 'dead-letter', expire: 'TTL expiré', discard: 'supprimé', lost: 'perdu', unroutable: 'non routable', confirm: 'confirm', purge: 'purge' };
+function evDetail(e) {
+  const lbl = `<b style="color:var(--text);font-weight:500">${esc(e.label || '')}</b>`;
+  switch (e.type) {
+    case 'publish': return `${esc(e.from || '')} → exchange « ${esc(e.exchange || '(défaut)')} », clé « ${esc(e.key)} » ${e.persistent ? '· persistant' : '· non persistant'} · ${lbl}`;
+    case 'route': return `« ${esc(e.exchange || '(défaut)')} » → ${esc(e.queue)} · ${lbl}`;
+    case 'deliver': return `${esc(e.queue)} → ${esc(e.consumer)} · tag ${e.tag}${e.redelivered ? ' · <span style="color:var(--violet)">redelivered</span>' : ''}${e.autoAck ? ' · autoAck' : ''} · ${lbl}`;
+    case 'ack': return `${esc(e.consumer)} · tag ${e.tag} · ${lbl}`;
+    case 'nack': case 'reject': return `${esc(e.consumer)} · tag ${e.tag} · requeue=${e.requeue} · ${lbl}`;
+    case 'requeue': return `retour dans ${esc(e.queue)} (${esc(e.reason)}) · ${lbl}`;
+    case 'deadletter': return `${esc(e.queue)} → exchange « ${esc(e.to || '(défaut)')} », clé « ${esc(e.key)} » (${esc(e.reason)}) · ${lbl}`;
+    case 'expire': return `${esc(e.queue)} · ${lbl}`;
+    case 'discard': case 'lost': return `${esc(e.queue)} : ${esc(e.reason)} · ${lbl}`;
+    case 'unroutable': return `exchange « ${esc(e.exchange || '(défaut)')} », clé « ${esc(e.key)} » : aucune file liée, message abandonné · ${lbl}`;
+    case 'confirm': return `${e.ack ? 'ack' : '<span style="color:var(--red)">nack</span>'} du broker pour la publication n°${e.seq} · ${lbl}`;
+    case 'purge': return `${esc(e.queue)} : ${e.count} message(s)`;
+  }
+  return '';
+}
+function renderBottom() {
+  if (!$('#btabs')) return;
+  if (view.bottom === 'tests') view.bottom = 'console';
+  const tabs = [['console', 'Console', ''], ['errors', 'Erreurs', errBuf.length ? `<span class="count">${errBuf.length}</span>` : ''], ['messages', 'Messages', evBuf.length ? `<span class="count ok" style="background:#e8ebef;color:var(--muted)">${evBuf.length}</span>` : '']];
+  $('#btabs').innerHTML = tabs.map(([k, l, c]) => `<div class="tab${view.bottom === k ? ' active' : ''}" data-b="${k}">${l} ${c}</div>`).join('') + '<div class="tools2"><span class="lbl">exécution simulée · temps simulé</span><button class="btn small ghost" id="b-clear" title="Effacer la console">effacer</button></div>';
+  for (const t of $$('.tab', $('#btabs'))) t.onclick = () => { view.bottom = t.dataset.b; renderBottom(); };
+  $('#b-clear').onclick = () => { outBuf = []; evBuf = []; errBuf = []; renderBottom(); };
+  const out = $('#out');
+  if (view.bottom === 'console') {
+    out.innerHTML = outBuf.length ? outBuf.map(l => `<div class="cl ${l.cls || ''}">${l.tm ? `<span class="tm">${l.tm.padStart(7)} </span>` : ''}${l.src ? `<span class="src">[${esc(l.src)}]</span> ` : ''}${esc(l.text)}</div>`).join('') : '<div class="empty-out">La sortie des programmes (System.out) et les événements du broker s\'affichent ici après une exécution.</div>';
+    out.scrollTop = out.scrollHeight;
+  } else if (view.bottom === 'errors') {
+    out.innerHTML = errBuf.length ? errBuf.map((e, i) => {
+      const raw = e.text || e.reason || e.msg || '';
+      const fr = RL.explain(e.kind ? e : { kind: 'runtime', msg: raw });
+      return `<div class="errline"><div class="raw">${esc(raw)}</div><div class="fr">${esc(fr)}${e.line && e.kind && cur().kind !== 'builder' ? ` <a data-line="${e.line}">aller à la ligne ${e.line}</a>` : ''}</div></div>`;
+    }).join('') : '<div class="empty-out">Aucune erreur pour l\'instant. Les erreurs de compilation, les exceptions Java et les fermetures de channel par le broker apparaissent ici, avec une explication.</div>';
+    for (const a of $$('a[data-line]', out)) a.onclick = () => { view.errLine = +a.dataset.line; if (view.tab !== 'ex') { view.tab = 'ex'; renderCenter(); } markErr(); const el = $('.row.err') || $('.el.err'); if (el) el.scrollIntoView({ block: 'center' }); };
+  } else if (view.bottom === 'messages') {
+    out.innerHTML = evBuf.length ? `<table class="ev">${evBuf.map(e => `<tr><td class="tm">${fmtT(e.t)}</td><td><span class="evt ${e.type}">${EVT_FR[e.type] || e.type}</span></td><td class="d">${evDetail(e)}</td></tr>`).join('')}</table>` : '<div class="empty-out">Le parcours de chaque message (publication, routage, livraison, ACK, rejet, dead-letter…) s\'affiche ici.</div>';
+  }
+}
+
+/* ================================================================ topology */
+const COL = { p: { x: 4, w: 90 }, e: { x: 104, w: 110 }, q: { x: 318, w: 140 }, c: { x: 474, w: 118 } };
+const VBW = 596;
+function modelFromSession(s) {
+  const b = s.b, ev = b.events;
+  const exchanges = [], seenEx = new Set(), queues = [], seenQ = new Set(), consumers = [], seenC = new Set(), producers = [], seenP = new Set();
+  const addEx = (name, type) => { if (seenEx.has(name)) return; seenEx.add(name); exchanges.push({ name, type: type || (b.exchanges.get(name) || {}).type || 'direct' }); };
+  const addQ = (name) => { if (seenQ.has(name)) return; seenQ.add(name); const q = b.queues.get(name); queues.push({ name, durable: q ? q.durable : true }); };
+  const binds = new Map(), defQ = new Set(), pubs = new Set(), dlx = [];
+  for (const e of ev) {
+    if (e.type === 'ex.declare') addEx(e.name, e.xtype);
+    else if (e.type === 'q.declare') { addQ(e.name); const a = e.args || {}; const q = queues.find(x => x.name === e.name); if (a['x-message-ttl'] !== undefined) q.ttl = a['x-message-ttl']; if (a['x-dead-letter-exchange'] !== undefined) { q.dlx = { ex: a['x-dead-letter-exchange'], key: a['x-dead-letter-routing-key'] }; dlx.push({ q: e.name, ex: a['x-dead-letter-exchange'], key: a['x-dead-letter-routing-key'] }); } }
+    else if (e.type === 'bind') { const k = e.ex + '|' + e.q; const arr = binds.get(k) || []; const key = e.args && Object.keys(e.args).length && !e.key ? 'headers' : e.key; if (!arr.includes(key)) arr.push(key); binds.set(k, arr); }
+    else if (e.type === 'route') { if (e.exchange === '') { addEx('', 'direct'); defQ.add(e.queue); } addQ(e.queue); }
+    else if (e.type === 'publish') { const f = e.from || '?'; if (!seenP.has(f)) { seenP.add(f); producers.push(f); } pubs.add(f + '|' + e.exchange); if (e.exchange === '') addEx('', 'direct'); }
+    else if (e.type === 'consumer.start') { if (!seenC.has(e.tag)) { seenC.add(e.tag); consumers.push({ tag: e.tag, label: e.label, queue: e.queue }); } }
+  }
+  for (const d of dlx) if (d.ex !== undefined) addEx(d.ex, d.ex === '' ? 'direct' : undefined);
+  for (const [k] of binds) { const [x, q] = k.split('|'); addEx(x); addQ(q); }
+  // consumers that are only producers (DLQ publish from the consumer program) stay as producers
+  const bindings = [...binds].map(([k, keys]) => { const [ex, q] = k.split('|'); return { ex, q, keys }; });
+  for (const q of defQ) if (!bindings.some(x => x.ex === '' && x.q === q)) bindings.push({ ex: '', q, keys: [q], def: true });
+  return { exchanges, queues, consumers, producers, bindings, pubs: [...pubs].map(k => { const i = k.lastIndexOf('|'); return { p: k.slice(0, i), ex: k.slice(i + 1) }; }), dlx };
+}
+function modelFromBuilder(m) {
+  const exchanges = m.exchanges.filter(x => x.name).map(x => ({ name: x.name, type: x.type }));
+  const queues = m.queues.filter(q => q.name).map(q => ({ name: q.name, durable: q.durable }));
+  const binds = new Map();
+  for (const b of m.bindings) if (b.ex && b.q) { const k = b.ex + '|' + b.q; const a = binds.get(k) || []; a.push(b.key || '""'); binds.set(k, a); }
+  return {
+    exchanges, queues, producers: m.target ? ['OrderProducer'] : [], pubs: m.target ? [{ p: 'OrderProducer', ex: m.target }] : [],
+    bindings: [...binds].map(([k, keys]) => { const [ex, q] = k.split('|'); return { ex, q, keys }; }),
+    consumers: Object.entries(m.consumers).filter(([, q]) => q).map(([label, queue]) => ({ tag: label, label, queue })), dlx: []
+  };
+}
+function layout(M) {
+  const pos = {}; const H = { p: 34, e: 42, q: 54, c: 46 }, gap = 12, top = 26;
+  const place = (key, items, idf) => { let y = top; for (const it of items) { const h = H[key] + (key === 'q' && (it.dlx || it.ttl !== undefined) ? 13 : 0); pos[key + ':' + idf(it)] = { x: COL[key].x, y, w: COL[key].w, h }; y += h + gap; } return y; };
+  // order queues by first exchange they are bound to, consumers by queue order
+  const qOrder = M.queues.slice();
+  const ys = [place('p', M.producers, p => p), place('e', M.exchanges, x => x.name), place('q', qOrder, q => q.name)];
+  const cs = M.consumers.slice().sort((a, b) => qOrder.findIndex(q => q.name === a.queue) - qOrder.findIndex(q => q.name === b.queue));
+  ys.push(place('c', cs, c => c.tag));
+  // vertically center short columns
+  const maxY = Math.max(...ys, top + 60);
+  for (const [k, y] of [['p', ys[0]], ['e', ys[1]], ['c', ys[3]]]) { const shift = Math.max(0, (maxY - y) / 2); for (const id in pos) if (id.startsWith(k + ':')) pos[id].y += shift; }
+  return { pos, height: maxY + 6 };
+}
+const bez = (a, b) => { const dx = Math.max(30, (b.x - a.x) / 2); return [a, { x: a.x + dx, y: a.y }, { x: b.x - dx, y: b.y }, b]; };
+const pathD = (c) => `M${c[0].x},${c[0].y} C${c[1].x},${c[1].y} ${c[2].x},${c[2].y} ${c[3].x},${c[3].y}`;
+const ptAt = (c, t) => { const u = 1 - t; return { x: u * u * u * c[0].x + 3 * u * u * t * c[1].x + 3 * u * t * t * c[2].x + t * t * t * c[3].x, y: u * u * u * c[0].y + 3 * u * u * t * c[1].y + 3 * u * t * t * c[2].y + t * t * t * c[3].y }; };
+const R = (p) => ({ x: p.x + p.w, y: p.y + p.h / 2 }), L = (p) => ({ x: p.x, y: p.y + p.h / 2 });
+const trunc = (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s;
+function topoSVG(M, opts) {
+  opts = opts || {};
+  const { pos, height } = layout(M);
+  const edges = [], nodes = [], labels = [];
+  const id = (s) => String(s).replace(/[^\w.-]/g, '_');
+  for (const pb of M.pubs) { const a = pos['p:' + pb.p], b = pos['e:' + pb.ex]; if (a && b) edges.push(`<path class="te pub" d="${pathD(bez(R(a), L(b)))}"/>`); }
+  for (const bd of M.bindings) {
+    const a = pos['e:' + bd.ex], b = pos['q:' + bd.q]; if (!a || !b) continue;
+    const c = bez(R(a), L(b)); edges.push(`<path class="te${bd.def ? ' def' : ''}" d="${pathD(c)}"/>`);
+    if (!bd.def) {
+      const keys = bd.keys.length > 3 ? bd.keys.slice(0, 2).concat(['+' + (bd.keys.length - 2)]) : bd.keys;
+      keys.forEach((k, j) => { const t = trunc(k === '' ? '""' : k, 16), w = t.length * 6.1 + 6, x = b.x - 5, y = b.y + b.h / 2 - 5 - (keys.length - 1 - j) * 13;
+        labels.push(`<g><title>${esc(bd.keys.join(', '))}</title><rect class="klbg" x="${x - w}" y="${y - 9}" width="${w}" height="12" rx="2"/><text class="kl" x="${x - 3}" y="${y}" text-anchor="end">${esc(t)}</text></g>`); });
+    }
+  }
+  for (const c of M.consumers) { const a = pos['q:' + c.queue], b = pos['c:' + c.tag]; if (a && b) edges.push(`<path class="te cons" data-ce="${id(c.tag)}" d="${pathD(bez(R(a), L(b)))}"/>`); }
+  for (const p of M.producers) { const r = pos['p:' + p]; nodes.push(`<g class="tn p" data-n="p:${esc(p)}"><rect class="box" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="5"/><text x="${r.x + 8}" y="${r.y + 21}" style="font-size:11px">${esc(trunc(p, 13))}</text></g>`); }
+  for (const x of M.exchanges) {
+    const r = pos['e:' + x.name];
+    nodes.push(`<g class="tn ex" data-n="e:${esc(x.name)}"><rect class="box" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="5"/><text class="mono" x="${r.x + 8}" y="${r.y + 17}" style="font-size:11px">${esc(trunc(x.name === '' ? '(défaut)' : x.name, 16))}</text><text class="sub" x="${r.x + 9}" y="${r.y + 32}">${esc(x.type || '')}${x.name === '' ? ' · nom ""' : ''}</text></g>`);
+  }
+  for (const q of M.queues) {
+    const r = pos['q:' + q.name];
+    const ann = [q.ttl !== undefined ? 'TTL ' + (q.ttl / 1000).toString().replace('.', ',') + ' s' : '', q.dlx ? 'DLX → ' + (q.dlx.ex === '' ? '(défaut)' : q.dlx.ex) : ''].filter(Boolean).join(' · ');
+    const annT = q.dlx ? `dead-letter vers l'exchange « ${q.dlx.ex || '(défaut)'} »${q.dlx.key ? ', clé ' + q.dlx.key : ''}` : '';
+    nodes.push(`<g class="tn q" data-n="q:${esc(q.name)}"><rect class="box" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="5"/><text class="mono" x="${r.x + 9}" y="${r.y + 16}">${esc(trunc(q.name, 19))}</text>${ann ? `<text class="kl dlx" x="${r.x + 9}" y="${r.y + r.h - 6}"><title>${esc(annT)}</title>${esc(trunc(ann, 24))}</text>` : ''}
+      ${opts.static ? `<text class="sub" x="${r.x + 9}" y="${r.y + 32}">${q.durable ? 'durable' : 'non durable'}</text>` : `<text class="sub" data-qt x="${r.x + 9}" y="${r.y + 31}">Ready 0 · Unacked 0</text><g data-qb transform="translate(${r.x + 9},${r.y + 38})"></g>`}</g>`);
+  }
+  for (const c of M.consumers) {
+    const r = pos['c:' + c.tag];
+    nodes.push(`<g class="tn c" data-n="c:${id(c.tag)}"><rect class="box" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="5"/><text x="${r.x + 9}" y="${r.y + 18}">${esc(trunc(c.label, 17))}</text>${opts.static ? '' : `<text class="sub" data-ct x="${r.x + 9}" y="${r.y + 34}">en attente</text>`}</g>`);
+  }
+  const head = `<text class="colh" x="${COL.p.x}" y="14">Producteurs</text><text class="colh" x="${COL.e.x}" y="14">Exchanges</text><text class="colh" x="${COL.q.x}" y="14">Files</text><text class="colh" x="${COL.c.x}" y="14">Consumers</text>`;
+  const h = height;
+  return { svg: `<svg viewBox="0 0 ${VBW} ${h}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Topologie">${opts.style || ''}${head}<g>${edges.join('')}</g><g>${labels.join('')}</g><g>${nodes.join('')}</g><g id="pk"></g></svg>`, pos };
+}
+
+const replayState = { s: null, from: 0, token: 0, speed: 1, skip: false, playing: false, M: null, pos: null, idx: 0 };
+function renderTopo() {
+  const ex = cur(), box = $('#topo'), s = live[ex.id];
+  replayState.token++;
+  setKernel(false);
+  if (!box) { replayState.s = s || null; return; }
+  if (!s) {
+    replayState.s = null;
+    if (ex.kind === 'builder') {
+      const M = modelFromBuilder(stOf(ex).model);
+      $('#topo-tag').textContent = 'brouillon non déployé';
+      box.innerHTML = (M.exchanges.length || M.queues.length) ? topoSVG(M, { static: true }).svg : '<div class="topo-empty">Ajoutez des exchanges, des files et des bindings : l\'architecture se dessine ici.</div>';
+    } else { $('#topo-tag').textContent = 'vide'; box.innerHTML = '<div class="topo-empty">Exécutez votre code : les exchanges, files, bindings et consumers créés dans le broker simulé apparaissent ici, et chaque message est animé.</div>'; }
+    $('#conns').innerHTML = ''; $('#rp-scrub').max = 0; $('#rp-clock').textContent = 't = 0,0 s';
+    return;
+  }
+  replayState.s = s;
+  const M = modelFromSession(s);
+  if (!M.exchanges.length && !M.queues.length && !M.consumers.length) box.innerHTML = '<div class="topo-empty">Aucun objet déclaré dans le broker pour l\'instant.</div>';
+  else { const t = topoSVG(M); box.innerHTML = t.svg; replayState.pos = t.pos; }
+  replayState.M = M;
+  $('#topo-tag').textContent = `${s.b.events.length} événement${s.b.events.length > 1 ? 's' : ''}`;
+  $('#rp-scrub').max = Math.max(0, s.b.events.length - 1);
+  showAt(s.b.events.length - 1);
+}
+function stateAt(s, idx) {
+  // existence of exchanges / connections up to idx
+  const ex = new Set(['']), conns = new Map();
+  for (let i = 0; i <= idx && i < s.b.events.length; i++) {
+    const e = s.b.events[i];
+    if (e.type === 'ex.declare') ex.add(e.name); else if (e.type === 'ex.delete') ex.delete(e.name);
+    else if (e.type === 'conn.open') conns.set(e.conn, { label: e.label, open: true, chs: new Map() });
+    else if (e.type === 'conn.close') { const c = conns.get(e.conn); if (c) { c.open = false; c.why = e.reason; for (const ch of c.chs.values()) ch.open = false; } }
+    else if (e.type === 'ch.open') { const c = conns.get(e.conn); if (c) c.chs.set(e.ch, { open: true }); }
+    else if (e.type === 'ch.close') { const c = conns.get(e.conn); if (c) { const ch = c.chs.get(e.ch) || {}; ch.open = false; ch.err = e.error ? e.reason : null; c.chs.set(e.ch, ch); } }
+  }
+  return { ex, conns };
+}
+function showAt(idx) {
+  const s = replayState.s; if (!s) return;
+  replayState.idx = idx;
+  const e = s.b.events[idx]; const snap = e ? e.snap : s.b.snap();
+  const svg = $('#topo svg');
+  if (!$('#rp-scrub')) return;
+  $('#rp-scrub').value = idx; $('#rp-clock').textContent = 't = ' + fmtT(e ? e.t : 0);
+  const st = stateAt(s, idx);
+  if (svg) {
+    for (const g of $$('g.tn.q', svg)) {
+      const name = g.dataset.n.slice(2), v = snap.q[name];
+      g.classList.toggle('ghost', !v);
+      const [ready, unacked] = v || [0, 0];
+      $('[data-qt]', g).textContent = `Ready ${ready} · Unacked ${unacked}`;
+      const sq = []; const tot = Math.min(16, ready + unacked);
+      for (let i = 0; i < tot; i++) sq.push(`<rect class="msq ${i < Math.min(ready, 16) ? 'ready' : 'unacked'}" x="${i * 8.5}" y="0" width="6.5" height="6.5" rx="1"/>`);
+      if (ready + unacked > 16) sq.push(`<text class="sub" x="${16 * 8.5 + 2}" y="7">+${ready + unacked - 16}</text>`);
+      $('[data-qb]', g).innerHTML = sq.join('');
+    }
+    for (const g of $$('g.tn.ex', svg)) g.classList.toggle('ghost', !st.ex.has(g.dataset.n.slice(2)));
+    for (const g of $$('g.tn.c', svg)) {
+      const tag = g.dataset.n.slice(2), c = replayState.M.consumers.find(x => String(x.tag).replace(/[^\w.-]/g, '_') === tag);
+      const v = c ? snap.c[c.tag] : null;
+      g.classList.toggle('ghost', !v);
+      const alive = v && v[0], busy = v && v[1];
+      g.classList.toggle('dead', !!v && !alive); g.classList.toggle('busy', !!busy);
+      const ce = $(`[data-ce="${tag}"]`, svg); if (ce) { ce.classList.toggle('dead', !!v && !alive); ce.style.opacity = v ? '' : .2; }
+      $('[data-ct]', g).textContent = !v ? 'pas démarré' : !alive ? 'arrêté' : `${busy ? 'occupé' : 'attente'} · U ${v[3]} · ✓ ${v[2]}`;
+      const tt = $('title', g) || g.insertBefore(document.createElementNS('http://www.w3.org/2000/svg', 'title'), g.firstChild); tt.textContent = !v ? 'Consumer pas encore démarré' : !alive ? 'Consumer arrêté' : `${busy ? 'En cours de traitement' : 'En attente de message'} · ${v[3]} message(s) non acquitté(s) · ${v[2]} message(s) acquitté(s)`;
+    }
+  }
+  const cs = [...st.conns.values()];
+  $('#conns').innerHTML = cs.length ? `<h4>Connexions et channels</h4>${cs.map(c => `<div class="conn"><span><span class="dot ${c.open ? 'on' : 'off'}"></span><span class="${c.open ? '' : 'closed'}">${esc(c.label)}</span></span>${[...c.chs].map(([n, ch]) => `<span><span class="dot ${ch.open ? 'on' : ch.err ? 'bad' : 'off'}"></span><span class="${ch.open ? '' : 'closed'}">ch ${n}</span></span>${ch.err ? `<span class="why" title="${esc(ch.err)}">${esc(trunc((/reply-text=([^,]+)/.exec(ch.err) || ['', ch.err])[1], 60))}</span>` : ''}`).join('')}</div>`).join('')}` : '';
+}
+const ANIM = { publish: 1, route: 1, deliver: 1, deadletter: 1, unroutable: 1, ack: 0.6, nack: 0.6, reject: 0.6, requeue: 0.6, lost: 0.7, discard: 0.7, expire: 0.6, 'consumer.crash': 0.8, 'restart.begin': 0.8 };
+async function replay(s, from, scrollTo) {
+  const token = ++replayState.token; replayState.skip = false; replayState.playing = true; replayState.from = from;
+  renderTopoKeep(s);
+  const ev = s.b.events; if (!ev.length) return;
+  setKernel(true);
+  showAt(Math.max(0, from - 1));
+  let lastT = from > 0 ? ev[from - 1].t : 0;
+  for (let i = from; i < ev.length; i++) {
+    if (token !== replayState.token) return;
+    if (replayState.skip) break;
+    const e = ev[i];
+    const gap = Math.min(700, Math.max(0, e.t - lastT) / 6); lastT = e.t;
+    if (gap > 30) await sleep(gap / replayState.speed);
+    if (token !== replayState.token) return;
+    const w = ANIM[e.type];
+    if (w) await animate(e, 520 * w / replayState.speed, token);
+    if (token !== replayState.token) return;
+    showAt(i);
+  }
+  if (token === replayState.token) { setKernel(false); showAt(ev.length - 1); $('#pk') && ($('#pk').innerHTML = ''); replayState.playing = false; }
+}
+function renderTopoKeep(s) { if (replayState.s !== s || !$('#topo svg') || modelKey(modelFromSession(s)) !== modelKey(replayState.M)) { const t = replayState.token; renderTopo(); replayState.token = t; } }
+const modelKey = (M) => M ? JSON.stringify([M.exchanges, M.queues.map(q => q.name), M.consumers.map(c => c.tag), M.producers, M.bindings, M.pubs, M.dlx]) : '';
+function animate(e, dur, token) {
+  const svg = $('#topo svg'), pos = replayState.pos, pk = $('#pk'); if (!svg || !pos || !pk) return sleep(dur);
+  const tagId = (label) => { const c = replayState.M.consumers.find(x => x.label === label && x.queue === e.queue) || replayState.M.consumers.find(x => x.label === label); return c ? 'c:' + c.tag : null; };
+  let a = null, b = null, color = '#f26b1d', curve = null, flash = null, ok = false;
+  switch (e.type) {
+    case 'publish': a = pos['p:' + (e.from || '?')]; b = pos['e:' + e.exchange]; color = '#2563c9'; if (a && b) curve = bez(R(a), L(b)); break;
+    case 'route': a = pos['e:' + e.exchange]; b = pos['q:' + e.queue]; if (a && b) curve = bez(R(a), L(b)); break;
+    case 'deliver': { a = pos['q:' + e.queue]; const k = tagId(e.consumer); b = k && pos[k]; if (e.redelivered) color = '#7c4dce'; if (a && b) curve = bez(R(a), L(b)); break; }
+    case 'deadletter': a = pos['q:' + e.queue]; b = pos['e:' + e.to]; color = '#b4530d'; if (a && b) { const s0 = { x: a.x + 20, y: a.y + a.h }, e0 = { x: b.x + b.w - 16, y: b.y + b.h }, yy = Math.max(s0.y, e0.y) + 16; curve = [s0, { x: s0.x, y: yy }, { x: e0.x, y: yy }, e0]; } break;
+    case 'unroutable': flash = 'e:' + e.exchange; break;
+    case 'ack': flash = tagId(e.consumer); ok = true; break;
+    case 'nack': case 'reject': flash = tagId(e.consumer); break;
+    case 'requeue': case 'lost': case 'discard': case 'expire': flash = 'q:' + e.queue; ok = e.type === 'requeue'; break;
+    case 'consumer.crash': { const c = replayState.M.consumers.find(x => x.label === e.label); flash = c ? 'c:' + c.tag : null; break; }
+    default: break;
+  }
+  if (flash) {
+    const g = $$('g.tn', svg).find(n => n.dataset.n === flash || n.dataset.n === flash.replace(/[^\w.:-]/g, '_'));
+    if (g) { const cls = ok ? 'flashok' : 'flash'; g.classList.add(cls); setTimeout(() => g.classList.remove(cls), dur); }
+    if (e.type === 'unroutable' && g) { const r = pos[flash]; pk.insertAdjacentHTML('beforeend', `<g class="pkt"><text x="${r.x + r.w + 6}" y="${r.y + 14}" style="fill:#d1343b">✗ ${esc(short(e.label))}</text></g>`); setTimeout(() => { if (pk.lastChild) pk.lastChild.remove(); }, dur); }
+    return sleep(dur);
+  }
+  if (!curve) return sleep(dur * 0.3);
+  const g = document.createElementNS('http://www.w3.org/2000/svg', 'g'); g.setAttribute('class', 'pkt');
+  g.innerHTML = `<circle r="5.5" fill="${color}"/><text x="8" y="-6">${esc(short(e.label))}</text>`;
+  pk.appendChild(g);
+  return new Promise((res) => {
+    const t0 = performance.now();
+    const step = (now) => {
+      if (token !== replayState.token || replayState.skip) { g.remove(); return res(); }
+      const k = Math.min(1, (now - t0) / dur), ease = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+      const p = ptAt(curve, ease); g.setAttribute('transform', `translate(${p.x},${p.y})`);
+      if (k < 1) requestAnimationFrame(step); else { g.remove(); res(); }
+    };
+    requestAnimationFrame(step);
+  });
+}
+
+/* ================================================================ deliverables */
+function download(name, data, type) {
+  const blob = data instanceof Uint8Array ? new Blob([data], { type }) : new Blob([data], { type: type + ';charset=utf-8' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+}
+function archModel() {
+  const p = projectData(), d = doneSet();
+  let M;
+  if (d.has('p05') && p.topology) M = modelFromBuilder(p.topology);
+  else M = modelFromBuilder({ exchanges: [], queues: d.has('p02') && p.queue ? [{ name: p.queue.name, durable: p.queue.durable }] : [], bindings: [], consumers: d.has('p04') ? { PaymentConsumer: (p.queue && p.queue.name) || 'payment.queue' } : {}, target: '' });
+  if (!d.has('p05') && d.has('p03')) { M.producers = ['OrderProducer']; M.exchanges.unshift({ name: '', type: 'direct' }); M.pubs = [{ p: 'OrderProducer', ex: '' }]; if (M.queues[0]) M.bindings.push({ ex: '', q: M.queues[0].name, keys: [M.queues[0].name], def: true }); }
+  if (d.has('p10') && p.retry) {
+    M.exchanges.push({ name: 'orders.retry', type: 'direct' });
+    if (!M.exchanges.some(x => x.name === '')) M.exchanges.push({ name: '', type: 'direct' });
+    M.queues.push({ name: 'payment.retry.queue', durable: true }, { name: 'payment.dlq', durable: true });
+    M.bindings.push({ ex: 'orders.retry', q: 'payment.retry.queue', keys: ['payment.retry'] }, { ex: '', q: 'payment.dlq', keys: ['payment.dlq'], def: true });
+    const pq = M.queues.find(q => q.name === 'payment.queue'); if (pq) pq.dlx = { ex: 'orders.retry', key: 'payment.retry' };
+    const rq = M.queues.find(q => q.name === 'payment.retry.queue'); rq.ttl = p.retry.ttl; rq.dlx = { ex: '', key: 'payment.queue' };
+  }
+  return M;
+}
+const SVG_STYLE = `<style>.tn rect.box{fill:#fff;stroke:#c9cfd8}.tn.ex rect.box{fill:#fff5ee;stroke:#f2b48a}.tn.q rect.box{fill:#f1f6ff;stroke:#a8c1e8}.tn.c rect.box{fill:#f0faf4;stroke:#9fd2b4}.tn.p rect.box{fill:#f5f6f9;stroke:#b9c0cc}.tn text{fill:#1d2430;font:12px system-ui,sans-serif}.tn text.sub{fill:#5b6676;font-size:10.5px}.tn text.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px}.te{fill:none;stroke:#b3bbc7;stroke-width:1.3}.te.def{stroke-dasharray:3 3}.te.cons{stroke:#9fcfb3}.te.pub{stroke:#9db6e3}.kl{font:10.5px ui-monospace,Menlo,Consolas,monospace;fill:#a24b12}.kl.dlx{fill:#b4530d}.klbg{fill:#fff}.colh{font:600 10px system-ui,sans-serif;fill:#8e98a6;letter-spacing:.6px;text-transform:uppercase}</style>`;
+function archSVG() { const M = archModel(); if (!M.queues.length && !M.exchanges.length) return ''; return topoSVG(M, { static: true, style: SVG_STYLE }).svg.replace('<svg ', '<svg width="' + VBW + '" '); }
+function reportHTML() {
+  return RL.report({ name: S.name, started: S.started || Date.now(), now: Date.now(), svg: archSVG(), files: projectFiles(), parts: EX.map(ex => ({ ex, st: stOf(ex), code: RL.buildProgram(ex, stOf(ex)).src })) });
+}
+function openDeliverables() {
+  const files = projectFiles(), d = doneSet();
+  const nM = MANDATORY.filter(id => d.has(id)).length;
+  let sel = 0;
+  const ov = document.createElement('div'); ov.className = 'overlay';
+  ov.innerHTML = `<div class="modal" role="dialog" aria-label="Livrables"><header><h2>Livrables du TP</h2><span class="spacer"></span><button class="btn ghost" data-close>Fermer</button></header>
+    <div class="body">
+      <div class="summary"><div><b>${nM}/${MANDATORY.length}</b>parties obligatoires</div><div><b>${[...d].filter(id => !MANDATORY.includes(id)).length}</b>extensions validées</div><div><b>${esc(fmtDur(Date.now() - (S.started || Date.now())))}</b>durée</div><div><b>${EX.reduce((a, e) => a + (stOf(e).attempts || 0), 0)}</b>lancements de tests</div></div>
+      ${nM < MANDATORY.length ? `<div class="note warn">Le projet est généré à partir des parties validées. Les parties non validées sont remplacées par des TODO qui compilent (le programme lève alors UnsupportedOperationException).</div>` : '<div class="note">Projet Maven prêt à être testé sur un vrai RabbitMQ (voir README.md). Le code a été produit par vos réponses validées dans le simulateur.</div>'}
+      <div class="deliv"><ul class="flist">${files.map((f, i) => `<li data-i="${i}"${i === 0 ? ' class="active"' : ''}><span>${esc(f.path.split('/').pop())}</span><span class="dl" data-dl="${i}" title="Télécharger">⬇</span></li>`).join('')}<li data-arch><span>architecture.svg</span><span class="dl" data-dlarch title="Télécharger">⬇</span></li></ul><div id="dprev"></div></div>
+    </div>
+    <footer><button class="btn" id="d-report">Télécharger le rapport (.html)</button><button class="btn primary" id="d-zip">Télécharger le projet (.zip)</button></footer></div>`;
+  document.body.appendChild(ov);
+  const prev = () => {
+    const box = $('#dprev', ov);
+    if (sel === 'arch') { const s = archSVG(); box.innerHTML = s ? `<div style="background:#fbfcfd;border:1px solid var(--line);border-radius:8px;padding:8px">${s.replace(' width="' + VBW + '"', ' style="width:100%;height:auto"')}</div>` : '<div class="note">Validez les parties 02 à 05 pour obtenir l\'architecture.</div>'; return; }
+    const f = files[sel]; box.innerHTML = `<pre>${f.path.endsWith('.java') ? f.text.split('\n').map(hl).join('\n') : esc(f.text)}</pre>`;
+  };
+  prev();
+  for (const li of $$('.flist li', ov)) li.onclick = (e) => {
+    if (e.target.dataset.dl !== undefined) { const f = files[+e.target.dataset.dl]; download(f.path.split('/').pop(), f.text, 'text/plain'); return; }
+    if (e.target.dataset.dlarch !== undefined) { const s = archSVG(); if (s) download('architecture.svg', '<?xml version="1.0" encoding="UTF-8"?>\n' + s, 'image/svg+xml'); return; }
+    $$('.flist li', ov).forEach(x => x.classList.remove('active')); li.classList.add('active'); sel = li.dataset.arch !== undefined ? 'arch' : +li.dataset.i; prev();
+  };
+  const close = () => ov.remove();
+  $('[data-close]', ov).onclick = close; ov.addEventListener('click', (e) => { if (e.target === ov) close(); });
+  const tag = (S.name || 'etudiant').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'etudiant';
+  $('#d-zip', ov).onclick = () => { const a = archSVG(); const fl = files.map(f => ({ path: 'orders-rabbitmq/' + f.path, text: f.text })); if (a) fl.push({ path: 'orders-rabbitmq/docs/architecture.svg', text: a }); fl.push({ path: 'orders-rabbitmq/docs/rapport-tp.html', text: reportHTML() }); download(`TP_RabbitMQ_${tag}.zip`, RL.zip(fl), 'application/zip'); };
+  $('#d-report', ov).onclick = () => download(`Rapport_TP_RabbitMQ_${tag}.html`, reportHTML(), 'text/html');
+}
+const fmtDur = (ms) => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')}`; };
+function openAbout() {
+  const ov = document.createElement('div'); ov.className = 'overlay';
+  ov.innerHTML = `<div class="modal narrow"><header><h2>Le simulateur</h2><span class="spacer"></span><button class="btn ghost" data-close>Fermer</button></header><div class="body">
+    <p><b>Rien n'est envoyé à un vrai broker.</b> RabbitLab fonctionne entièrement dans ce fichier, sans réseau.</p>
+    <ul><li><b>Broker simulé :</b> moteur déterministe à temps simulé. Il reproduit le routage (default, direct, fanout, topic, headers), les états Ready/Unacked, ACK/NACK/reject, requeue et redelivered, prefetch, déconnexions, durabilité et persistance au redémarrage, publisher confirms, TTL et dead-lettering, ainsi que les erreurs de channel (404, 405, 406…).</li>
+    <li><b>Java contrôlé :</b> un analyseur lit un sous-ensemble de Java : déclarations, appels de méthodes, lambdas, try/catch/finally, if/else, opérateurs, et l'API du client Java RabbitMQ utilisée dans le TP. Les erreurs imitent javac et les exceptions du client.</li>
+    <li><b>Non pris en charge :</b> boucles, définitions de classes, tableaux, classes anonymes et une grande partie de la bibliothèque standard. Le simulateur l'indique au lieu de faire semblant de compiler.</li>
+    <li><b>Tests :</b> chaque test relance votre code dans un broker neuf et vérifie ce qui s'est réellement passé, et non le texte du code.</li>
+    <li><b>Livrables :</b> le projet Maven généré utilise le vrai client <code>com.rabbitmq:amqp-client</code> et peut être testé avec un vrai RabbitMQ.</li></ul>
+    <p style="color:var(--muted)">Raccourci : <span class="kbd">Ctrl</span> + <span class="kbd">Entrée</span> lance l'exécution principale. La progression est conservée dans ce navigateur.</p>
+    <p><button class="btn small" id="b-wipe">Effacer ma progression</button></p></div></div>`;
+  document.body.appendChild(ov);
+  $('[data-close]', ov).onclick = () => ov.remove(); ov.addEventListener('click', (e) => { if (e.target === ov) ov.remove(); });
+  $('#b-wipe', ov).onclick = () => { if (!confirm('Effacer toute la progression de ce TP dans ce navigateur ?')) return; try { localStorage.removeItem(STORE); } catch (e) { } location.reload(); };
+}
+function welcome() {
+  const ov = document.createElement('div'); ov.className = 'overlay';
+  ov.innerHTML = `<div class="modal narrow" role="dialog" aria-label="Bienvenue"><header><h2>TP RabbitMQ : système distribué de gestion des commandes</h2></header><div class="body">
+    <p>Vous allez construire, pas à pas, le système de commandes d'une boutique : un <b>Order Producer</b>, un broker RabbitMQ et trois services consommateurs (<b>Payment</b>, <b>Inventory</b>, <b>Notification</b>).</p>
+    <p>Chaque partie suit la même démarche :</p>
+    <div class="steps-demo"><span>LIRE</span><span>ORDONNER</span><span>COMPLÉTER</span><span>CONFIGURER</span><span>EXÉCUTER</span><span>OBSERVER</span><span>CORRIGER</span><span>VALIDER</span></div>
+    <p>Le parcours obligatoire (parties 01 à 06 et 11) prend environ 30 minutes ; les parties 05+ et 07 à 10 sont des extensions.</p>
+    <p class="note">L'exécution est simulée dans le navigateur : aucun broker réel, aucune connexion réseau. À la fin, vous obtenez un projet Java à tester sur un vrai RabbitMQ.</p>
+    <label class="f" for="w-name">Nom et prénom (apparaît dans le rapport)</label><input class="f" id="w-name" autocomplete="name" placeholder="ex. : Amina El Idrissi">
+  </div><footer><button class="btn primary" id="w-go">Commencer le TP</button></footer></div>`;
+  document.body.appendChild(ov);
+  const go = () => { S.name = $('#w-name', ov).value.trim(); S.started = Date.now(); save(); ov.remove(); updName(); };
+  $('#w-go', ov).onclick = go; $('#w-name', ov).addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  setTimeout(() => $('#w-name', ov).focus(), 50);
+}
+function updName() { if (location.hash.startsWith('#/edit')) return; route(); }
+function tick() {
+  const el = $('#st-time'); if (!el) return;
+  const ms = S.started ? Date.now() - S.started : 0, s = Math.floor(ms / 1000);
+  el.textContent = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/* ================================================================ site (Exercism-style pages) */
+const RES = {
+  t1: ['Tutoriel 1 : « Hello World » (Java)', 'https://www.rabbitmq.com/tutorials/tutorial-one-java'],
+  t2: ['Tutoriel 2 : Work Queues (Java)', 'https://www.rabbitmq.com/tutorials/tutorial-two-java'],
+  t3: ['Tutoriel 3 : Publish/Subscribe (Java)', 'https://www.rabbitmq.com/tutorials/tutorial-three-java'],
+  t4: ['Tutoriel 4 : Routing (Java)', 'https://www.rabbitmq.com/tutorials/tutorial-four-java'],
+  t5: ['Tutoriel 5 : Topics (Java)', 'https://www.rabbitmq.com/tutorials/tutorial-five-java'],
+  t7: ['Tutoriel 7 : Publisher Confirms (Java)', 'https://www.rabbitmq.com/tutorials/tutorial-seven-java'],
+  queues: ['Documentation : Queues', 'https://www.rabbitmq.com/docs/queues'],
+  confirms: ['Documentation : Consumer Acknowledgements and Publisher Confirms', 'https://www.rabbitmq.com/docs/confirms'],
+  consumers: ['Documentation : Consumers', 'https://www.rabbitmq.com/docs/consumers'],
+  reliability: ['Documentation : Reliability and Data Safety', 'https://www.rabbitmq.com/docs/reliability'],
+  dlx: ['Documentation : Dead Letter Exchanges', 'https://www.rabbitmq.com/docs/dlx'],
+  ttl: ['Documentation : Time-to-Live and Expiration', 'https://www.rabbitmq.com/docs/ttl'],
+  all: ['Tous les tutoriels RabbitMQ', 'https://www.rabbitmq.com/tutorials']
+};
+/* Videos: put a file name (in the same folder as this HTML file) or a URL in `src` to show a real video. */
+const LESSONS = {
+  p01: { blurb: 'Ouvrir une connexion au broker et un channel.', icon: 'plug', color: '#e8f0ff',
+    lesson: ["Une application ne parle pas directement à une autre : elle parle au broker RabbitMQ, avec le protocole AMQP 0-9-1, sur le port 5672.",
+      "La Connection est une connexion TCP longue durée vers le broker. L'ouvrir coûte cher : on en ouvre une par application.",
+      "Le Channel est une connexion logique légère, ouverte à l'intérieur de la Connection. Toutes les opérations (déclarer, publier, consommer, acquitter) passent par un channel."],
+    points: ['ConnectionFactory : décrit où se trouve le broker (hôte, port, identifiants).', 'newConnection() : ouvre la connexion TCP.', 'createChannel() : ouvre un channel dans cette connexion.'],
+    example: 'ConnectionFactory factory = new ConnectionFactory();\nfactory.setHost("localhost");\ntry (Connection connection = factory.newConnection();\n     Channel channel = connection.createChannel()) {\n    // ... travail avec le channel\n}',
+    res: ['t1', 'all'] },
+  p02: { blurb: 'Déclarer la file des paiements avec les bons paramètres.', icon: 'queue', color: '#fff1e6',
+    lesson: ["Une queue est une file d'attente gérée par le broker : les messages y restent jusqu'à ce qu'un consumer les prenne.",
+      "queueDeclare est idempotente : si la file existe déjà avec les mêmes paramètres, rien ne se passe. Si les paramètres diffèrent, le broker refuse (erreur 406 PRECONDITION_FAILED)."],
+    points: ['durable : la file survit au redémarrage du broker.', 'exclusive : la file appartient à la connexion qui l\'a créée et disparaît avec elle.', 'autoDelete : la file est supprimée quand son dernier consumer se désabonne.', 'arguments : options avancées (TTL, dead-letter…), null sinon.'],
+    example: 'channel.queueDeclare("nom.de.file", durable, exclusive, autoDelete, arguments);',
+    res: ['queues', 't1'] },
+  p03: { blurb: 'Publier la première commande dans payment.queue.', icon: 'send', color: '#e9f8ef',
+    lesson: ["Le Producer publie toujours sur un exchange, jamais directement dans une queue.",
+      "Il existe un exchange par défaut, dont le nom est la chaîne vide \"\". Il route chaque message vers la queue dont le nom est égal à la routing key.",
+      "Le corps d'un message est un tableau d'octets : on convertit le texte avec un encodage explicite (UTF-8) pour que les accents arrivent intacts."],
+    points: ['basicPublish(exchange, routingKey, propriétés, corps)', 'Exchange par défaut : "" ; routing key = nom de la file.', '"texte".getBytes(StandardCharsets.UTF_8)'],
+    example: 'String message = "Bonjour";\nchannel.basicPublish("", "ma.file", null, message.getBytes(StandardCharsets.UTF_8));',
+    res: ['t1'] },
+  p04: { blurb: 'Recevoir les commandes dans le service de paiement.', icon: 'inbox', color: '#f1ecff',
+    lesson: ["Un consumer s'abonne à une queue avec basicConsume. Le broker lui pousse ensuite les messages, un par un, dans un callback.",
+      "Les messages publiés avant l'abonnement ne sont pas perdus : ils attendent dans la queue (état Ready). C'est l'un des intérêts de la communication asynchrone : le Producer et le Consumer n'ont pas besoin d'être actifs en même temps."],
+    points: ['DeliverCallback : code exécuté à chaque message reçu.', 'delivery.getBody() : le corps (octets) ; à décoder avec le même encodage.', 'autoAck=true : le message est considéré traité dès sa livraison (on verra mieux en partie 06).'],
+    example: 'DeliverCallback callback = (consumerTag, delivery) -> {\n    String texte = new String(delivery.getBody(), StandardCharsets.UTF_8);\n    System.out.println("Reçu : " + texte);\n};\nchannel.basicConsume("ma.file", true, callback, consumerTag -> { });',
+    res: ['t1', 'consumers'] },
+  p05: { blurb: 'Router chaque événement de commande vers les bons services.', icon: 'route', color: '#fff6dc',
+    lesson: ["Un exchange reçoit les messages et décide, grâce aux bindings, dans quelles queues les copier.",
+      "Un binding relie un exchange à une queue avec une binding key. Le type de l'exchange dit comment comparer la routing key du message à la binding key."],
+    points: ['direct : la routing key doit être identique à la binding key.', 'fanout : copie dans toutes les queues liées, la clé est ignorée.', 'topic : clés en mots séparés par des points ; * = exactement un mot, # = zéro ou plusieurs mots.', 'headers : compare les en-têtes du message (x-match = all ou any).'],
+    example: 'channel.exchangeDeclare("logs", BuiltinExchangeType.TOPIC, true);\nchannel.queueDeclare("alertes", true, false, false, null);\nchannel.queueBind("alertes", "logs", "*.critical");',
+    res: ['t3', 't4', 't5'] },
+  p05b: { blurb: 'Choisir le bon type d\'exchange pour quatre besoins.', icon: 'grid', color: '#e6f7f8',
+    lesson: ["Chaque type d'exchange répond à un besoin différent : livrer à un destinataire précis, diffuser à tous, filtrer par motif ou filtrer par attributs.",
+      "Un message qui ne correspond à aucun binding est abandonné (non routable)."],
+    points: ['direct : routage exact (niveau de log, identifiant de service).', 'fanout : diffusion (audit, statistiques).', 'topic : routage hiérarchique (order.eu.fr, order.us.ny).', 'headers : routage sur plusieurs attributs à la fois.'],
+    example: '// headers : le binding porte les critères\nchannel.queueBind("q", "docs", "", Map.of("x-match", "all", "format", "pdf"));',
+    res: ['t3', 't4', 't5'] },
+  p06: { blurb: 'Ne plus perdre de commande quand un service tombe.', icon: 'check', color: '#e9f8ef',
+    lesson: ["Avec autoAck=true, le broker oublie le message dès qu'il l'a envoyé : si le consumer plante pendant le traitement, la commande est perdue.",
+      "Avec l'acquittement manuel (autoAck=false), le message livré passe à l'état Unacked. Le consumer confirme avec basicAck une fois le traitement terminé. S'il meurt avant, le broker remet le message dans la file et le relivre (redelivered=true)."],
+    points: ['basicAck(tag, false) : traité avec succès.', 'basicNack(tag, false, requeue) ou basicReject(tag, requeue) : refusé.', 'requeue=false : le message ne revient pas dans la file (ou part en dead-letter si configuré).', 'Acquitter deux fois le même tag, ou acquitter en autoAck : le broker ferme le channel.'],
+    example: 'channel.basicConsume("ma.file", false, (tag, delivery) -> {\n    long deliveryTag = delivery.getEnvelope().getDeliveryTag();\n    // traiter puis :\n    channel.basicAck(deliveryTag, false);\n}, t -> { });',
+    res: ['confirms', 't2'] },
+  p07: { blurb: 'Garder les commandes après un redémarrage du broker.', icon: 'disk', color: '#eef1f6',
+    lesson: ["Par défaut, ce qui est en mémoire du broker disparaît à son redémarrage.",
+      "Pour qu'une commande survive, il faut trois choses ensemble : un exchange durable, une queue durable et un message persistant (deliveryMode 2). Une seule manquante suffit à perdre le message."],
+    points: ['exchangeDeclare(nom, type, true)', 'queueDeclare(nom, true, …)', 'MessageProperties.PERSISTENT_TEXT_PLAIN à la publication.'],
+    example: 'channel.basicPublish("ex", "cle", MessageProperties.PERSISTENT_TEXT_PLAIN, corps);',
+    res: ['reliability', 'queues'] },
+  p08: { blurb: 'Répartir le travail entre un worker rapide et un lent.', icon: 'scale', color: '#fdeef3',
+    lesson: ["Plusieurs consumers sur la même queue se partagent les messages à tour de rôle (round-robin). Mais sans limite, le broker peut envoyer beaucoup de messages à un worker lent pendant que le rapide attend.",
+      "basicQos(n) fixe le prefetch : le nombre maximum de messages non acquittés qu'un consumer peut détenir. Avec n = 1, un worker ne reçoit un nouveau message qu'après avoir acquitté le précédent."],
+    points: ['basicQos s\'appelle avant basicConsume.', 'Le prefetch ne sert qu\'avec l\'acquittement manuel.'],
+    example: 'channel.basicQos(1);\nchannel.basicConsume("taches", false, callback, t -> { });',
+    res: ['t2', 'consumers'] },
+  p09: { blurb: 'Savoir si le broker a bien pris la commande en charge.', icon: 'shield', color: '#e8f0ff',
+    lesson: ["basicPublish ne renvoie rien : le Producer ne sait pas si le broker a vraiment reçu et stocké le message.",
+      "Avec les publisher confirms, le broker répond ack (pris en charge) ou nack (refusé). Ce n'est pas l'ACK du consumer : cela ne dit rien du traitement du message."],
+    points: ['confirmSelect() : active le mode confirm sur le channel.', 'waitForConfirmsOrDie(ms) : attend ; lève une exception en cas de nack ou de délai dépassé.'],
+    example: 'channel.confirmSelect();\nchannel.basicPublish("ex", "cle", null, corps);\nchannel.waitForConfirmsOrDie(5000);',
+    res: ['t7', 'confirms'] },
+  p10: { blurb: 'Réessayer plus tard, puis isoler les commandes en échec.', icon: 'retry', color: '#fff1e6',
+    lesson: ["Un message rejeté sans requeue, ou expiré (TTL), peut être « dead-lettered » : le broker le republie vers l'exchange indiqué par l'argument x-dead-letter-exchange de sa file.",
+      "En combinant une file d'attente avec TTL (le délai) qui renvoie vers la file d'origine, on obtient un retry différé. L'en-tête x-death compte les tentatives ; au-delà d'un maximum, on range le message dans une DLQ (dead letter queue)."],
+    points: ['x-dead-letter-exchange / x-dead-letter-routing-key : où envoyer le message mort.', 'x-message-ttl : durée de vie (ms) des messages dans la file.', 'x-death : historique des dead-letterings du message.'],
+    example: 'Map<String, Object> args = new HashMap<>();\nargs.put("x-dead-letter-exchange", "retry.ex");\nargs.put("x-message-ttl", 10000);\nchannel.queueDeclare("attente", true, false, false, args);',
+    res: ['dlx', 'ttl'] },
+  p11: { blurb: 'Diagnostiquer et réparer un incident en production.', icon: 'alert', color: '#fdecec',
+    lesson: ["En production, un problème de messagerie se voit rarement dans le code : il se voit dans les logs et dans l'état du broker (messages qui s'accumulent, Unacked qui ne baisse pas, channels fermés).",
+      "Méthode : lire les logs, formuler une hypothèse, observer le broker pour la confirmer, corriger une seule cause, relancer, recommencer."],
+    points: ['Erreurs de routage : une binding key mal écrite ne lève aucune erreur, le message est juste perdu.', 'Erreurs d\'acquittement : PRECONDITION_FAILED – unknown delivery tag.', 'Pertes au redémarrage : exchange, file et message doivent être durables/persistants.'],
+    example: '// Aucun nouveau code : relisez, exécutez, observez, corrigez.',
+    res: ['reliability', 'confirms'] }
+};
+const ICON_PATHS = {
+  plug: '<path d="M18 8v8M30 8v8M14 16h20v6a10 10 0 0 1-20 0zM24 32v8" />',
+  queue: '<rect x="8" y="17" width="32" height="14" rx="3"/><path d="M15 17v14M22 17v14M29 17v14"/>',
+  send: '<path d="M8 24 40 10 30 38 22 27z"/><path d="M22 27 40 10"/>',
+  inbox: '<path d="M8 26l5-14h22l5 14v10H8z"/><path d="M8 26h9l2 4h10l2-4h9"/>',
+  route: '<circle cx="12" cy="24" r="4"/><circle cx="36" cy="12" r="4"/><circle cx="36" cy="36" r="4"/><path d="M16 24h6l10-10M22 24l10 10"/>',
+  grid: '<rect x="9" y="9" width="12" height="12" rx="2"/><rect x="27" y="9" width="12" height="12" rx="2"/><rect x="9" y="27" width="12" height="12" rx="2"/><rect x="27" y="27" width="12" height="12" rx="2"/>',
+  check: '<circle cx="24" cy="24" r="15"/><path d="M17 24l5 5 9-10"/>',
+  disk: '<ellipse cx="24" cy="13" rx="13" ry="5"/><path d="M11 13v22c0 3 6 5 13 5s13-2 13-5V13M11 24c0 3 6 5 13 5s13-2 13-5"/>',
+  scale: '<path d="M24 9v30M14 39h20M10 15h28M10 15l-5 11h10zM38 15l-5 11h10z"/>',
+  shield: '<path d="M24 8l14 5v10c0 9-6 15-14 18-8-3-14-9-14-18V13z"/><path d="M18 24l4 4 8-8"/>',
+  retry: '<path d="M36 18a13 13 0 1 0 2 10"/><path d="M38 10v9h-9"/>',
+  alert: '<path d="M24 9 41 38H7z"/><path d="M24 20v9M24 33v1"/>'
+};
+const exIcon = (ex, size) => { const L = LESSONS[ex.id] || {}; return `<svg class="exicon" width="${size}" height="${size}" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="24" fill="${L.color || '#eef0f6'}"/><g fill="none" stroke="#3d2f9e" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" transform="translate(4.8 4.8) scale(.8)">${ICON_PATHS[L.icon] || ''}</g></svg>`; };
+const TRACK_ICON = (s) => `<svg width="${s}" height="${s}" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 3 57 17.5v29L32 61 7 46.5v-29z" fill="#fff" stroke="#e5532d" stroke-width="3"/><path d="M21 44V20h7v9h8v-9h7v24h-7v-8h-8v8z" fill="#ff6600"/></svg>`;
+
+const statusOf = (ex) => { const st = stOf(ex); if (st.status === 'done') return 'completed'; if (isLocked(ex)) return 'locked'; if (st.status === 'progress') return 'in_progress'; return 'available'; };
+const STATUS_FR = { completed: 'Terminé', in_progress: 'En cours', available: 'Disponible', locked: 'Verrouillé' };
+function isLocked(ex) { return ex.id !== 'p01' && stOf(EX[0]).status !== 'done'; }
+function errorsTotal() { return EX.reduce((a, e) => a + (stOf(e).fails || 0), 0); }
+function hintsTotal() { return EX.reduce((a, e) => a + (stOf(e).hints || 0), 0); }
+const TROPHIES = [
+  { id: 'beginner', name: 'Débutant', metal: '#c98a4b', light: '#f6e3cf', criteria: 'Terminer le parcours obligatoire (parties 01 à 06 et 11), quel que soit le nombre d\'erreurs.',
+    ok: () => MANDATORY.every(id => S.ex[id].status === 'done') },
+  { id: 'intermediate', name: 'Intermédiaire', metal: '#8d99ab', light: '#e7ebf1', criteria: 'Terminer le parcours obligatoire avec 8 tests échoués au maximum.',
+    ok: () => MANDATORY.every(id => S.ex[id].status === 'done') && errorsTotal() <= 8 },
+  { id: 'pro', name: 'Pro', metal: '#d9a514', light: '#fbefc4', criteria: 'Terminer toutes les parties, extensions comprises, avec 4 tests échoués au maximum.',
+    ok: () => EX.every(e => stOf(e).status === 'done') && errorsTotal() <= 4 }
+];
+const trophySVG = (t, on) => `<svg viewBox="0 0 120 110" class="tsvg" aria-hidden="true"><g fill="${on ? t.light : '#f1f2f5'}" stroke="${on ? t.metal : '#d7dae0'}" stroke-width="3" stroke-linejoin="round">
+  <path d="M38 18h44v22c0 14-10 24-22 24S38 54 38 40z"/><path d="M38 24H24c0 14 6 22 16 24M82 24h14c0 14-6 22-16 24" fill="none"/><path d="M54 64h12v14H54z"/><rect x="40" y="78" width="40" height="10" rx="3"/><rect x="34" y="88" width="52" height="10" rx="3"/></g>
+  ${on ? `<text x="60" y="47" text-anchor="middle" font-size="17" font-weight="700" fill="${t.metal}" font-family="system-ui,sans-serif">${t.name[0]}</text><g fill="${t.metal}"><path d="M16 10l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/><path d="M102 30l1.5 4 4 1.5-4 1.5-1.5 4-1.5-4-4-1.5 4-1.5z"/></g>` : ''}</svg>`;
+
+/* ---------------- Exercism-style pages (markup from exercism.org, AGPL-3.0) */
+function go(hash) { if (location.hash === hash) route(); else location.hash = hash; }
+function route() {
+  const h = location.hash || '#/';
+  const m = h.match(/^#\/(edit|ex)\/(\w+)/);
+  const editor = !!(m && m[1] === 'edit');
+  document.body.className = 'theme-light user-signed_in' + (editor ? ' namespace-tracks controller-exercises action-edit editor-mode' : ' namespace-tracks controller-tracks action-show');
+  if (m && EX.some(e => e.id === m[2])) {
+    const ex = EX.find(e => e.id === m[2]);
+    if (isLocked(ex)) { toast('Terminez d\'abord la partie 01 pour débloquer les autres exercices.'); go('#/ex/p01'); return; }
+    if (editor) return openEditor(ex.id);
+    return renderExPage(ex);
+  }
+  if (h.startsWith('#/practice')) return renderTrack('practice');
+  if (h.startsWith('#/about')) return renderTrack('about');
+  return renderTrack('overview');
+}
+function siteHeader(sec) {
+  const ini = (S.name || '?').split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase() || '?';
+  const n = MANDATORY.filter(id => S.ex[id].status === 'done').length;
+  const nav = [['overview', 'Parcours', '#/'], ['practice', 'Exercices', '#/practice'], ['about', 'À propos', '#/about']];
+  return `<header id="site-header"><div class="lg-container container">
+    <a class="exercism-link xl:block" href="#/"><img alt="RabbitLab" class="c-icon wordmark" src="${WORDMARK_URI}"><img alt="RabbitLab" class="c-icon face" src="${FACE_URI}"></a>
+    <nav class="signed-in" role="navigation"><ul>${nav.map(([k, l, href]) => `<li class="nav-element${k === sec ? ' current' : ''}"><a class="nav-element-link nav-element-focusable" href="${href}"><span class="nav-element-label">${l}</span></a></li>`).join('')}</ul></nav>
+    <div class="user-section">
+      <span class="rl-stat" title="Parcours obligatoire">${n}/${MANDATORY.length} obligatoires</span>
+      <span class="rl-stat">⏱ <strong id="st-time">00:00</strong></span>
+      <button type="button" class="btn-secondary btn-s" id="h-deliv">${img(IC.download)}<span>Livrables</span></button>
+      <div class="c-avatar" style="background-image:url(&quot;${avatarURI(ini)}&quot;)" title="${esc(S.name || 'Étudiant')}"></div>
+    </div></div></header>`;
+}
+function trackHeader(tab) {
+  const tabs = [['overview', 'Aperçu', '#/', IC.overview], ['practice', 'Exercices', '#/practice', IC.exercises], ['about', 'À propos de RabbitMQ', '#/about', IC.info]];
+  return `<header class="c-track-header"><div class="lg-container container"><div class="flex items-center"><div class="flex-grow w-100">
+    <div class="flex items-center relative lg:static">
+      <img alt="RabbitMQ" class="c-track-icon me-16 lg:me-20" src="${TRACK_URI}">
+      <div class="flex flex-col md:flex-row md:items-center"><div class="text-h1 md:me-24">RabbitMQ</div>
+        <div class="students hidden lg:flex items-center">${img(IC.students)}<span>${EX.length} exercices · ${MANDATORY.length} obligatoires</span></div>
+        <div class="tags lg:hidden mt-8"><div class="c-tag --practice-mode --compact">${img(IC.practice)}<span>Mode TP</span></div></div></div>
+    </div>
+    <div class="tabs overflow-x-auto">${tabs.map(([k, l, href, ic]) => `<a class="c-tab-2${k === tab ? ' selected' : ''}" href="${href}">${img(ic)}<span>${l}</span></a>`).join('')}</div>
+  </div>
+  <div class="mr-84 hidden lg:flex items-center ml-auto"><div class="tags mr-32"><div class="c-tag --practice-mode --compact">${img(IC.practice)}<span>Mode TP · exécution simulée</span></div></div></div>
+  </div></div></header>`;
+}
+function renderTrack(tab) {
+  replayState.token++;
+  const counts = { completed: 0, in_progress: 0, available: 0, locked: 0 }; EX.forEach(e => counts[statusOf(e)]++);
+  const pct = Math.round(1000 * counts.completed / EX.length) / 10;
+  const groups = s => EX.filter(e => statusOf(e) === s);
+  let main = '';
+  if (tab === 'overview') {
+    const next = EX.find(e => statusOf(e) === 'in_progress') || EX.find(e => statusOf(e) === 'available');
+    main = `<article class="summary-article"><div class="lg-container container">
+      <div class="lhs">
+        <section class="progress-chart mb-24">
+          <h2>Vous avez fait <em>${String(pct).replace('.', ',')} %</em> du parcours RabbitMQ. <strong>${pct === 100 ? 'Parcours terminé ! 🏆' : pct ? 'Continuez comme ça ! 🚀' : 'C\'est parti ! 🚀'}</strong></h2>
+          <div class="c-progress"><div class="bar" style="width: ${pct}%"></div><img alt="RabbitMQ" class="c-track-icon" src="${TRACK_URI}"><div class="completed-icon">${img(IC.check, 'completed', 'Terminé')}</div></div>
+          <div class="c-react-component c-react-wrapper-student-exercise-status-chart"><div class="exercises">${EX.map(e => `<a href="#/ex/${e.id}" class="c-ed ${ED_CLASS[statusOf(e)]} --practice" title="Partie ${e.num} · ${esc(e.title)} — ${STATUS_FR[statusOf(e)]}"></a>`).join('')}</div></div>
+          <div class="key">${['completed', 'in_progress', 'available', 'locked'].map(s => `<div class="item"><div class="c-ed ${ED_CLASS[s]}"></div><div class="status">${STATUS_FR[s]}</div><div class="count">${counts[s]}</div></div>`).join('')}<div class="item total"><div class="status">Total des exercices</div><div class="count">${EX.length}</div></div></div>
+        </section>
+        <div class="stats-boxes">${[['completed', counts.completed > 1 ? 'Exercices terminés' : 'Exercice terminé'], ['in_progress', 'Exercices en cours'], ['available', counts.available > 1 ? 'Exercices disponibles' : 'Exercice disponible']].map(([s, l]) => `<a class="stats-box" href="#/practice?s=${s}"><div class="info"><div class="count">${counts[s]}</div><h3>${l}</h3><div class="icons">${groups(s).slice(0, 5).map(e => `<img alt="${esc(e.title)}" class="c-icon c-exercise-icon" src="${exIconURI(e)}">`).join('')}</div></div>${img(IC.chevR, 'action-icon')}</a>`).join('')}</div>
+        <section class="trophy-cabinet" id="trophy-cabinet">
+          <h2 class="text-h4 mb-2 text-center">Vitrine des trophées RabbitMQ</h2>
+          <p class="text-p-base text-textColor6 mb-20 text-center">Le niveau dépend de ce que vous terminez et du nombre de tests échoués (actuellement <strong>${errorsTotal()}</strong>).</p>
+          <div class="c-react-component c-react-wrapper-track-trophies"><div class="trophies rl-trophies">${TROPHIES.map(t => { const on = t.ok(); return `<div class="trophy ${on ? 'acquired' : 'not-acquired'}" title="${esc(t.criteria)}"><div class="icon"><img alt="" width="128" height="128" class="c-icon" src="${trophyURI(t, true)}"></div><div class="title">${on ? t.name : 'Verrouillé · ' + t.name}</div></div>`; }).join('')}</div></div>
+          <ul class="text-p-base list-disc ml-20 mt-20 rl-crit">${TROPHIES.map(t => `<li class="mb-2"><strong>${t.name} :</strong> ${esc(t.criteria)}</li>`).join('')}</ul>
+        </section>
+      </div>
+      <div class="rhs flex flex-col gap-32">
+        <section><h3 class="text-h4 mb-12">${next && statusOf(next) === 'in_progress' ? 'Reprendre…' : 'Prochain exercice…'}</h3>
+          ${next ? `<a class="flex items-start bg-backgroundColorA px-16 py-12 shadow-base hover:shadow-smZ1 rounded-5 mb-8" href="#/ex/${next.id}"><img alt="" class="me-8 h-[32px] w-[32px] rounded-circle" src="${exIconURI(next)}"><div class="flex flex-col mr-auto"><h5 class="text-h6">${esc(next.title)}</h5><div class="text-textColor6 leading-150">Partie ${next.num} · ≈ ${next.minutes} min</div></div></a>` : '<p class="text-p-base">Toutes les parties sont terminées. Bravo !</p>'}
+          <a class="c-prominent-link mb-12 --with-bg" href="#/practice"><span>Voir tous les exercices</span>${img(IC.arrowR)}</a></section>
+        <section><h3 class="text-h4 mb-6">Livrables…</h3><p class="text-p-base text-textColor6 mb-12">Le projet Maven et le rapport sont générés à partir des parties terminées.</p><button type="button" class="btn-primary btn-m" data-deliv>Ouvrir les livrables</button></section>
+        <section><h3 class="text-h4 mb-6">Bloqué ? Explorez la documentation…</h3><ul class="text-p-base list-disc ml-20">
+          <li class="mb-2"><a href="#/about">À propos de RabbitMQ</a></li>
+          <li class="mb-2"><a href="https://www.rabbitmq.com/tutorials/tutorial-one-java" target="_blank" rel="noopener">Tutoriels officiels (Java)</a></li>
+          <li class="mb-2"><a href="#" data-about>Comment fonctionne le simulateur</a></li></ul></section>
+      </div></div></article>`;
+  } else if (tab === 'practice') {
+    const q = new URLSearchParams((location.hash.split('?')[1]) || ''); const filt = q.get('s') || 'all';
+    const tabBtn = (k, l, n) => `<a href="#/practice${k === 'all' ? '' : '?s=' + k}" class="c-tab${filt === k ? ' selected' : ''}">${k === 'all' ? '' : `<div class="c-ed ${ED_CLASS[k]}"></div>`}<span data-text="${l}">${l}</span><div class="count">${n}</div></a>`;
+    const widget = (e) => { const s = statusOf(e); return `<a class="c-exercise-widget --${s === 'completed' ? 'completed' : s === 'in_progress' ? 'started' : s} --interactive" href="#/ex/${e.id}" data-title="${esc((e.title + ' ' + e.num).toLowerCase())}"><img alt="" class="c-icon c-exercise-icon" src="${exIconURI(e)}"><div class="--info"><div class="--title">${esc(e.title)}</div><div class="--data"><div class="c-exercise-status-tag ${TAG_CLASS[s]} --small">${STATUS_FR[s]}</div><div class="c-exercise-type-tag ${e.mandatory ? '--tutorial' : '--concept'} --small">${e.mandatory ? 'Obligatoire' : 'Extension'}</div></div><div class="--blurb">Partie ${e.num} · ${esc((LESSONS[e.id] || {}).blurb || '')}</div></div></a>`; };
+    main = `<article class="content"><header class="page-header"><div class="lg-container container flex-col sm:flex-row">
+        <img alt="" class="c-icon graphic mb-16 md:mb-0" src="${TRACK_URI}">
+        <div class="info text-center sm:text-start"><h1>Les exercices RabbitMQ</h1><p>Un seul projet fil rouge : le système de commandes d'une boutique. Terminez la partie 01 pour débloquer la suite.</p></div></div></header>
+      <section class="exercises"><div class="c-react-component c-react-wrapper-student-exercise-list"><div class="lg-container container">
+        <div class="c-search-bar"><input class="--search" placeholder="Rechercher par titre" type="text" id="ex-search"></div>
+        <div class="tabs">${tabBtn('all', 'Tous les exercices', EX.length)}${tabBtn('completed', 'Terminés', counts.completed)}${tabBtn('in_progress', 'En cours', counts.in_progress)}${tabBtn('available', 'Disponibles', counts.available)}${tabBtn('locked', 'Verrouillés', counts.locked)}</div>
+        <div class="exercises grid-cols-1 md:grid-cols-2">${EX.filter(e => filt === 'all' || statusOf(e) === filt).map(widget).join('')}</div>
+      </div></div></section></article>`;
+  } else {
+    main = `<section class="about-section pb-48 md:pb-64"><div class="lg-container"><div class="inner flex-col md:flex-row">
+      <div class="info mb-32 md:mb-0"><div class="c-textual-content --large"><h2>À propos de RabbitMQ</h2>
+        <div class="c-react-component c-react-wrapper-common-expander"><div class="c-expander compressed" id="expander"><div class="content">
+          <p><a href="https://www.rabbitmq.com/" target="_blank" rel="noreferrer">RabbitMQ</a> est un broker de messages open source : un intermédiaire qui reçoit des messages d'applications productrices, les stocke dans des files et les distribue à des applications consommatrices. Il implémente notamment le protocole AMQP 0-9-1.</p>
+          <p>Il sert à faire communiquer des services de manière asynchrone : le Producer dépose un message et continue son travail, sans attendre que le Consumer soit disponible. Les services sont ainsi découplés : on peut en arrêter, en redémarrer ou en ajouter sans casser les autres.</p>
+          <p>Le modèle AMQP repose sur quelques objets : l'exchange reçoit les messages, les bindings et les routing keys décident dans quelles queues les copier, et les consumers lisent les queues. La fiabilité vient des acquittements (ACK/NACK), de la durabilité des files, de la persistance des messages et des publisher confirms.</p>
+          <p>Cas d'usage typiques : traitement de commandes, envoi d'e-mails et de notifications, répartition de tâches longues entre plusieurs workers, intégration de microservices, absorption des pics de charge.</p>
+          <p>Dans ce TP, vous utilisez le client Java officiel <code>com.rabbitmq:amqp-client</code> dans un broker simulé dans le navigateur. Le projet généré à la fin fonctionne avec un vrai RabbitMQ.</p>
+        </div><button type="button" id="expand-btn">Lire la suite sur RabbitMQ</button></div></div></div></div>
+      <pre class="rl"><code>${['ConnectionFactory factory = new ConnectionFactory();', 'factory.setHost("localhost");', '', 'try (Connection c = factory.newConnection();', '     Channel ch = c.createChannel()) {', '    ch.queueDeclare("hello", false, false, false, null);', '    ch.basicPublish("", "hello", null,', '        "Hello, RabbitMQ!".getBytes(StandardCharsets.UTF_8));', '}'].map(hl).join('\n')}</code></pre>
+    </div></div></section>
+    <section class="exercises-section"><div class="lg-container"><div class="inner"><div class="info">
+      <h2><em class="c-underline">${EX.length} exercices pratiques</em> sur RabbitMQ. De la connexion au retry avec DLQ.</h2><hr class="c-divider">
+      <p>Progressez avec des exercices qui testent votre compréhension des concepts dans un broker simulé.</p>
+      <div class="exercises">${EX.slice(0, 3).map(e => `<a class="exercise" href="#/ex/${e.id}"><img alt="" class="c-icon c-exercise-icon" src="${exIconURI(e)}"><div class="exercise-info"><h3>${esc(e.title)}</h3><p>${esc((LESSONS[e.id] || {}).blurb || '')}</p></div>${img(IC.chevR, 'action-icon')}</a>`).join('')}</div>
+      <a class="c-prominent-link" href="#/practice"><span>Voir tous les exercices RabbitMQ</span>${img(IC.arrowR)}</a>
+    </div></div></div></section>`;
+  }
+  $('#site').innerHTML = siteHeader(tab) + `<div id="${tab === 'overview' ? 'page-track-show' : tab === 'practice' ? 'page-exercises-index' : 'page-track-about'}">${trackHeader(tab)}${main}</div>`;
+  if ($('#ex-search')) $('#ex-search').oninput = (e) => { const v = e.target.value.toLowerCase().trim(); for (const c of $$('.c-exercise-widget')) c.style.display = !v || c.dataset.title.includes(v) ? '' : 'none'; };
+  if ($('#expand-btn')) $('#expand-btn').onclick = () => { const x = $('#expander'); x.classList.toggle('compressed'); $('#expand-btn').textContent = x.classList.contains('compressed') ? 'Lire la suite sur RabbitMQ' : 'Réduire'; };
+  bindSite(); window.scrollTo(0, 0);
+}
+function bindSite() {
+  if ($('#h-deliv')) $('#h-deliv').onclick = openDeliverables;
+  for (const b of $$('[data-deliv]')) b.onclick = openDeliverables;
+  for (const b of $$('[data-about]')) b.onclick = (e) => { e.preventDefault(); openAbout(); };
+  tick();
+}
+function renderExPage(ex) {
+  replayState.token++;
+  const st = stOf(ex), s = statusOf(ex), L = LESSONS[ex.id] || {};
+  const idx = EX.indexOf(ex), prev = EX[idx - 1], next = EX[idx + 1];
+  const action = s === 'completed'
+    ? `<div class="action-box completed"><div class="action-box-content"><h3>Exercice résolu</h3><p class="mb-12">${st.attempts || 0} lancement${(st.attempts || 0) > 1 ? 's' : ''} des tests, ${st.fails || 0} en échec, ${st.hints || 0} indice${(st.hints || 0) > 1 ? 's' : ''}. Le code de cette partie est intégré au projet.</p><div class="flex gap-12 flex-wrap"><a class="btn-secondary btn-m" href="#/edit/${ex.id}">Rouvrir l'éditeur</a>${next ? `<a class="btn-primary btn-m" href="#/ex/${next.id}">Partie ${next.num} →</a>` : ''}</div></div></div>`
+    : `<div class="action-box"><div class="action-box-content"><h3>${s === 'in_progress' ? 'Exercice en cours' : 'Prêt à commencer ?'}</h3><p class="mb-12">${s === 'in_progress' ? `Reprenez là où vous vous êtes arrêté.${st.attempts ? ` ${st.attempts} lancement${st.attempts > 1 ? 's' : ''} des tests jusqu'ici.` : ''}` : 'Lisez le cours ci-contre, puis ouvrez l\'éditeur. Le code s\'exécute dans un broker simulé dans le navigateur.'}</p><a class="btn-primary btn-m" href="#/edit/${ex.id}">${s === 'in_progress' ? 'Continuer dans l\'éditeur' : 'Commencer dans l\'éditeur'}</a></div></div>`;
+
+  $('#site').innerHTML = siteHeader('practice') + `<div id="page-exercise-show">
+    <header class="c-exercise-header"><div class="c-track-breadcrumbs"><div class="lg-container container">
+      <a href="#/"><img alt="RabbitMQ" class="c-track-icon" src="${TRACK_URI}"><div class="span">RabbitMQ</div></a><div class="seperator">/</div>
+      <a href="#/practice">Exercices</a><div class="seperator">/</div><div class="exercise-title">${esc(ex.title)}</div></div></div>
+      <div class="flex"><div class="content lg-container container flex items-center relative">
+        <img alt="${esc(ex.title)}" class="c-icon c-exercise-icon self-start md:self-center" src="${exIconURI(ex)}">
+        <div class="flex-grow flex flex-col md:flex-row"><div class="info"><h1>${esc(ex.title)} ${s === 'completed' ? img(IC.check, '', 'Exercice terminé') : ''}</h1>
+          <div class="tags mb-16 lg:mb-0"><div class="c-exercise-status-tag ${TAG_CLASS[s]}">${STATUS_FR[s]}</div><div class="c-exercise-type-tag ${ex.mandatory ? '--tutorial' : '--concept'}">${ex.mandatory ? 'Exercice obligatoire' : 'Extension'} · Partie ${ex.num} · ≈ ${ex.minutes} min</div></div></div></div></div></div>
+      <div class="lg-container navbar"><div class="tabs"><a class="c-tab selected" href="#/ex/${ex.id}">${img(IC.overview)}<span data-text="Aperçu">Aperçu</span></a></div>
+        <div class="c-combo-button"><a class="--primary-segment" href="#/edit/${ex.id}">Ouvrir dans l'éditeur</a></div></div>
+    </header>
+    <div class="lg-container flex flex-col lg:flex-row">
+      <div class="flex-shrink-0 mb-32 lg:mb-0 lg:w-[40%]">
+        <div class="bg-backgroundColorA shadow-lg py-20 px-20 rounded-8 mb-16 lg:py-24 lg:px-32">${action}</div>
+        <div class="bg-backgroundColorA shadow-lg py-20 px-20 rounded-8 lg:py-24 lg:px-32"><h3 class="text-h5 mb-12">Dans ce parcours</h3>
+          <div class="flex flex-col gap-4 rl-mini">${EX.map(e => `<a class="flex items-center gap-12 py-6 px-8 rounded-5${e.id === ex.id ? ' bg-backgroundColorD font-semibold' : ''}" href="#/ex/${e.id}"><span class="c-ed ${ED_CLASS[statusOf(e)]}"></span><span class="font-mono text-14 text-textColor6">${e.num}</span><span>${esc(e.title)}</span></a>`).join('')}</div></div>
+      </div>
+      <div class="lg:ms-32 lg:w-arbitary flex-grow">
+        <section class="instructions c-textual-content --large px-20 lg:px-32 py-20 lg:py-24">
+          <h2>Introduction</h2>${(L.lesson || []).map(p => `<p>${esc(p)}</p>`).join('')}
+          <h3>À retenir</h3><ul>${(L.points || []).map(p => `<li>${esc(p)}</li>`).join('')}</ul>
+          <h3>Exemple</h3><pre class="rl"><code>${(L.example || '').split('\n').map(hl).join('\n')}</code></pre>
+          <h2>Instructions</h2><p>${esc(ex.brief)}</p>${ex.scenarioText ? `<p>${esc(ex.scenarioText)}</p>` : ''}
+          <h3>Tâches</h3><ol>${ex.goals.map(g => `<li>${esc(g)}</li>`).join('')}</ol>
+          <h2>Ressources</h2><ul>${(L.res || []).map(k => RES[k] ? `<li><a href="${RES[k][1]}" target="_blank" rel="noreferrer">${esc(RES[k][0])}</a></li>` : '').join('')}</ul>
+          <div class="source"><hr class="c-divider --small"><h3>Navigation</h3><p>${prev ? `<a href="#/ex/${prev.id}">← ${esc(prev.title)}</a>` : ''}${prev && next ? ' · ' : ''}${next ? `<a href="#/ex/${next.id}">${esc(next.title)} →</a>` : ''}</p></div>
+        </section>
+      </div>
+    </div></div>`;
+  bindSite(); window.scrollTo(0, 0);
+}
+function openEditor(id) {
+  if (S.current !== id) { replayState.token++; view.errLine = null; view.hintOpen = false; view.panel = 'instr'; outBuf = []; evBuf = []; errBuf = []; }
+  S.current = id; view.tab = 'ex'; save();
+  const ex = cur();
+  $('#site').innerHTML = `<div id="app"><div id="page-editor">
+    <div class="header">
+      <a href="#/ex/${ex.id}" class="close-btn">${img(IC.back)}Retour à l'exercice</a>
+      <div class="title"><div class="track">RabbitMQ</div><div class="divider">/</div><div class="exercise" id="crumb-part">${esc(ex.title)}</div></div>
+      <div class="options">
+        <button class="settings-btn" id="tb-reset" title="Redémarrer le broker simulé à vide (le code est conservé)">${img(IC.reset, '', 'Redémarrer le broker')}</button>
+        <button class="settings-btn" id="tb-restore" title="Revenir au code de départ">${img(IC.restore, '', 'Code de départ')}</button>
+        <button class="more-btn" id="b-about" title="Aide : fonctionnement du simulateur">${img(IC.help, '', 'Aide')}</button>
+      </div></div>
+    <div class="c-split-pane">
+      <div class="--split-lhs">
+        <div class="c-iteration-pane">
+          <div class="tabs" id="tabs"></div>
+          <div role="tabpanel" class="--tab-panel"><div class="editor"><div class="rl rl-ws" id="view"></div></div></div>
+        </div>
+        <footer class="lhs-footer" id="edbar"></footer>
+      </div>
+      <div class="--split-divider"></div>
+      <div class="--split-rhs">
+        <div class="tabs" id="ptabs"></div>
+        <div id="pview" class="rl-pview"><div id="p-instr" role="tabpanel" class="--tab-panel"></div><div id="p-tests" role="tabpanel" class="--tab-panel"></div><div id="p-results" role="tabpanel" class="--tab-panel"></div><div id="p-broker" role="tabpanel" class="--tab-panel"></div></div>
+      </div>
+    </div></div></div>`;
+  $('#b-about').onclick = openAbout;
+  $('#tb-reset').onclick = resetBroker;
+  $('#tb-restore').onclick = restoreCode;
+  renderCenter(); renderPanel(); window.scrollTo(0, 0);
+}
+function renderCrumb() { const c = $('#crumb-part'); if (c) c.textContent = cur().title; }
+document.addEventListener('keydown', (e) => {
+  if (!document.body.classList.contains('editor-mode')) return;
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (e.shiftKey) primaryRun(); else doTests(); }
+});
+
+/* ================================================================ boot */
+function boot() {
+  load();
+  document.body.innerHTML = '<div id="site"></div>';
+  window.addEventListener('hashchange', route);
+  route();
+  if (!S.started) welcome();
+  setInterval(tick, 1000);
+  window.RabbitLab = { state: () => S, select: (id) => go('#/edit/' + id), run: doRun, test: doTests, live, files: projectFiles, report: reportHTML };
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+})();
