@@ -13,3 +13,16 @@ exécuté dans un broker RabbitMQ simulé dans le navigateur.
 L'interface reprend la structure HTML et les feuilles de style d'exercism.org
 (https://github.com/exercism/website), sous licence GNU AGPL-3.0 : voir `source/vendor/exercism/LICENSE-NOTICE.md`.
 Les logos, le nom et les illustrations d'Exercism ne sont pas utilisés.
+
+## Tableau de bord enseignant (`/prof`)
+
+Dans la version en ligne, chaque navigateur d'étudiant envoie sa progression à `/api/track`
+(nom, partie en cours, tests lancés et résultats, indices, parties validées, chronologie des actions).
+Le tableau de bord `https://rabbitlab-tp.vercel.app/prof` affiche, avec actualisation toutes les 10 s :
+étudiants en ligne, avancement par partie, étudiants en difficulté, activité récente, détail et chronologie
+de chaque étudiant, export CSV.
+
+- Accès protégé par un code enseignant (variable d'environnement `PROF_KEY` du projet Vercel).
+- Stockage : Upstash Redis (intégration Vercel Marketplace, variables `KV_REST_API_URL` et `KV_REST_API_TOKEN`).
+  Les données expirent après 30 jours ; le bouton « Effacer les données » les supprime avant une nouvelle séance.
+- Le fichier ouvert hors ligne (`file://`) n'envoie rien.

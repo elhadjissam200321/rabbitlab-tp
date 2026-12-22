@@ -95,7 +95,7 @@ function restoreCode() {
   const fresh = initState(ex); Object.assign(st, { answers: fresh.answers, order: fresh.order, pool: fresh.pool, code: fresh.code, model: fresh.model, controls: fresh.controls, restartTested: false, published: false });
   view.errLine = null; view.tab = 'ex'; save(); renderCenter();
 }
-function showHint() { const st = stOf(cur()); if (st.hints < 3) st.hints++; view.hintOpen = true; save(); renderHints(); }
+function showHint() { const st = stOf(cur()); if (st.hints < 3) { st.hints++; track('indice', cur().id, 'Indice ' + st.hints); } view.hintOpen = true; save(); renderHints(); }
 function dragGutter(el, onMove, axis) {
   el.addEventListener('pointerdown', (e) => {
     e.preventDefault(); el.setPointerCapture(e.pointerId); el.classList.add('drag');
@@ -264,7 +264,7 @@ function renderEdbar() {
     <div class="submit-btn"><button type="button" class="btn-primary btn-s" id="eb-submit"${passed ? '' : ' disabled'}><span>Soumettre</span></button></div>`;
   for (const b of $$('[data-run]', bar)) b.onclick = () => doRun(b.dataset.run);
   $('#eb-test').onclick = doTests;
-  $('#eb-submit').onclick = () => { if (!(st.results && st.results.every(x => x.ok))) return; st.submitted = Date.now(); save(); toast(`Partie ${ex.num} soumise.`); go('#/ex/' + ex.id); };
+  $('#eb-submit').onclick = () => { if (!(st.results && st.results.every(x => x.ok))) return; st.submitted = Date.now(); track('soumise', ex.id, 'Partie soumise'); save(); toast(`Partie ${ex.num} soumise.`); go('#/ex/' + ex.id); };
   $('#eb-hint').onclick = () => { showHint(); setPanel('instr'); setTimeout(() => { const h = $('#hintbox'); if (h) h.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 30); };
 }
 function revealPanel() { if (innerWidth <= 900) { const t = $('#ptabs'); if (t) t.scrollIntoView({ block: 'start', behavior: 'smooth' }); } }
@@ -587,6 +587,7 @@ async function doRun(runId) {
   const err = res.r && !res.r.ok ? res.r.error : null;
   if (err && err.line && runId !== 'producer') view.errLine = err.line;
   markErr();
+  track('exécution', ex.id, (run ? run.label : 'Exécution') + (err ? ' : erreur ligne ' + (err.line || '?') + ' (' + String(err.message || err.msg || err).split('\n')[0].slice(0, 120) + ')' : ''));
   view.bottom = err || (errBuf.length && s.b.events.slice(from).some(e => (e.type === 'ch.close' && e.error) || e.type === 'error')) ? 'errors' : 'console';
   if (view.tab !== 'ex') { view.tab = 'ex'; renderCenter(); }
   renderPanel(); setPanel('broker'); revealPanel();
@@ -607,6 +608,7 @@ function doTests() {
   st.failed = !ok;
   if (ok) { st.status = 'done'; st.snapshot = ex.project(st); st.doneAt = Date.now(); }
   else st.status = 'progress';
+  track(ok ? 'validée' : 'tests', ex.id, `${results.filter(r => r.ok).length}/${results.length} tests réussis` + (ok ? '' : ' ; 1er échec : ' + ((results.find(r => !r.ok) || {}).name || '')));
   save();
   save(); renderParts(); renderCrumb();
   renderPanel(); setPanel('results'); revealPanel();
@@ -934,8 +936,8 @@ function openDeliverables() {
   const close = () => ov.remove();
   $('[data-close]', ov).onclick = close; ov.addEventListener('click', (e) => { if (e.target === ov) close(); });
   const tag = (S.name || 'etudiant').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'etudiant';
-  $('#d-zip', ov).onclick = () => { const a = archSVG(); const fl = files.map(f => ({ path: 'orders-rabbitmq/' + f.path, text: f.text })); if (a) fl.push({ path: 'orders-rabbitmq/docs/architecture.svg', text: a }); fl.push({ path: 'orders-rabbitmq/docs/rapport-tp.html', text: reportHTML() }); download(`TP_RabbitMQ_${tag}.zip`, RL.zip(fl), 'application/zip'); };
-  $('#d-report', ov).onclick = () => download(`Rapport_TP_RabbitMQ_${tag}.html`, reportHTML(), 'text/html');
+  $('#d-zip', ov).onclick = () => { const a = archSVG(); const fl = files.map(f => ({ path: 'orders-rabbitmq/' + f.path, text: f.text })); if (a) fl.push({ path: 'orders-rabbitmq/docs/architecture.svg', text: a }); fl.push({ path: 'orders-rabbitmq/docs/rapport-tp.html', text: reportHTML() }); download(`TP_RabbitMQ_${tag}.zip`, RL.zip(fl), 'application/zip'); track('livrable', null, 'Projet ZIP téléchargé'); };
+  $('#d-report', ov).onclick = () => { download(`Rapport_TP_RabbitMQ_${tag}.html`, reportHTML(), 'text/html'); track('livrable', null, 'Rapport téléchargé'); };
 }
 const fmtDur = (ms) => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')}`; };
 function openAbout() {
@@ -961,10 +963,11 @@ function welcome() {
     <div class="steps-demo"><span>LIRE</span><span>ORDONNER</span><span>COMPLÉTER</span><span>CONFIGURER</span><span>EXÉCUTER</span><span>OBSERVER</span><span>CORRIGER</span><span>VALIDER</span></div>
     <p>Le parcours obligatoire (parties 01 à 06 et 11) prend environ 30 minutes ; les parties 05+ et 07 à 10 sont des extensions.</p>
     <p class="note">L'exécution est simulée dans le navigateur : aucun broker réel, aucune connexion réseau. À la fin, vous obtenez un projet Java à tester sur un vrai RabbitMQ.</p>
-    <label class="f" for="w-name">Nom et prénom (apparaît dans le rapport)</label><input class="f" id="w-name" autocomplete="name" placeholder="ex. : Amina El Idrissi">
+    ${ONLINE ? '<p class="note">Version en ligne : votre nom et votre progression (parties, tests, indices) sont transmis à l\'enseignant pour le suivi de l\'atelier.</p>' : ''}
+    <label class="f" for="w-name">Nom et prénom (obligatoire, apparaît dans le rapport)</label><input class="f" id="w-name" autocomplete="name" placeholder="ex. : Amina El Idrissi">
   </div><footer><button class="btn primary" id="w-go">Commencer le TP</button></footer></div>`;
   document.body.appendChild(ov);
-  const go = () => { S.name = $('#w-name', ov).value.trim(); S.started = Date.now(); save(); ov.remove(); updName(); };
+  const go = () => { const n = $('#w-name', ov).value.trim().slice(0, 80); if (n.length < 3) { $('#w-name', ov).focus(); $('#w-name', ov).style.borderColor = '#d93025'; toast('Indiquez votre nom et prénom.'); return; } S.name = n; S.started = Date.now(); save(); ov.remove(); updName(); track('début', null, 'Atelier commencé'); };
   $('#w-go', ov).onclick = go; $('#w-name', ov).addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
   setTimeout(() => $('#w-name', ov).focus(), 50);
 }
@@ -1264,6 +1267,7 @@ function renderExPage(ex) {
 }
 function openEditor(id) {
   if (S.current !== id) { replayState.token++; view.errLine = null; view.hintOpen = false; view.panel = 'instr'; outBuf = []; evBuf = []; errBuf = []; }
+  if (S.current !== id || !view.opened) track('ouverture', id, 'Éditeur ouvert'); view.opened = true;
   S.current = id; view.tab = 'ex'; save();
   const ex = cur();
   $('#site').innerHTML = `<div id="app"><div id="page-editor">
@@ -1300,14 +1304,43 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (e.shiftKey) primaryRun(); else doTests(); }
 });
 
+/* ================================================================ suivi enseignant (version en ligne) */
+const ONLINE = /^https?:$/.test(location.protocol) && !/^(localhost|127\.)/.test(location.hostname) || /[?&]track=1/.test(location.search);
+let syncT = 0, lastSync = 0;
+function track(type, part, detail) {
+  if (!S) return;
+  S.activity = S.activity || [];
+  S.activity.push({ t: Date.now(), type, part: part || null, detail: detail || '' });
+  if (S.activity.length > 150) S.activity.splice(0, S.activity.length - 150);
+  save(); scheduleSync();
+}
+function scheduleSync(delay) { if (!ONLINE) return; clearTimeout(syncT); syncT = setTimeout(sync, delay == null ? 1200 : delay); }
+function summary() {
+  const parts = {};
+  for (const ex of EX) { const st = stOf(ex); parts[ex.id] = { s: st.status || 'todo', a: st.attempts || 0, f: st.fails || 0, h: st.hints || 0, r: st.runs || 0, d: st.doneAt || 0, ok: st.results ? st.results.filter(x => x.ok).length : 0, n: st.results ? st.results.length : 0 }; }
+  return { sid: S.sid, name: S.name || '', started: S.started || 0, now: Date.now(), current: S.current, page: location.hash || '#/',
+    mandatoryDone: MANDATORY.filter(id => S.ex[id].status === 'done').length, mandatoryTotal: MANDATORY.length,
+    extDone: EX.filter(e => !e.mandatory && S.ex[e.id].status === 'done').length, extTotal: EX.filter(e => !e.mandatory).length,
+    errors: errorsTotal(), trophies: TROPHIES.filter(t => t.ok()).map(t => t.name), visible: document.visibilityState === 'visible',
+    parts, activity: (S.activity || []).slice(-150) };
+}
+function sync() {
+  if (!ONLINE || !S || !S.started || !S.sid) return;
+  lastSync = Date.now();
+  try { fetch('/api/track', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(summary()), keepalive: true }).catch(() => {}); } catch (e) { /* hors ligne */ }
+}
+
 /* ================================================================ boot */
 function boot() {
   load();
   document.body.innerHTML = '<div id="site"></div>';
   window.addEventListener('hashchange', route);
   route();
-  if (!S.started) welcome();
+  if (!S.sid) { S.sid = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)).replace(/[^\w-]/g, ''); save(); }
+  if (!S.started) welcome(); else track('reprise', S.current, 'Page ouverte');
   setInterval(tick, 1000);
+  setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - lastSync > 25000) sync(); }, 5000);
+  document.addEventListener('visibilitychange', () => scheduleSync(300));
   window.RabbitLab = { state: () => S, select: (id) => go('#/edit/' + id), run: doRun, test: doTests, live, files: projectFiles, report: reportHTML };
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();

@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>RabbitLab · Suivi de l'atelier</title>
+<style>
+:root { --bg:#f6f7fb; --card:#fff; --ink:#130b43; --muted:#5c5589; --line:#e6e3f4; --prim:#604fcd; --primbg:#f0eefd; --ok:#2e9e74; --okbg:#e6f6ef; --warn:#c98a00; --warnbg:#fff6dc; --bad:#d64545; --badbg:#fdecec; --blue:#2e74d0; --bluebg:#e8f1fc; }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif; }
+button, input, select { font: inherit; color: inherit; }
+.btn { border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 7px 12px; cursor: pointer; font-weight: 600; }
+.btn:hover { border-color: var(--prim); color: var(--prim); }
+.btn.primary { background: var(--prim); border-color: var(--prim); color: #fff; }
+.btn.danger:hover { border-color: var(--bad); color: var(--bad); }
+.hex { width: 30px; height: 30px; flex-shrink: 0; }
+header.top { background: #fff; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+.top .in { max-width: 1400px; margin: 0 auto; padding: 12px 24px; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.top h1 { font-size: 18px; margin: 0; }
+.top .sub { color: var(--muted); font-size: 13px; }
+.top .sp { flex: 1; }
+.live { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+.live i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--okbg); }
+.live.err i { background: var(--bad); box-shadow: 0 0 0 3px var(--badbg); }
+main { max-width: 1400px; margin: 0 auto; padding: 20px 24px 60px; }
+.kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+.kpi { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+.kpi b { display: block; font-size: 26px; line-height: 1.1; }
+.kpi span { color: var(--muted); font-size: 13px; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; margin-top: 16px; align-items: start; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+.card h2 { font-size: 15px; margin: 0 0 12px; }
+.parts .row { display: grid; grid-template-columns: 170px minmax(0, 1fr) 64px; gap: 10px; align-items: center; margin: 6px 0; font-size: 13px; }
+.parts .bar { height: 14px; background: #f0f0f6; border-radius: 7px; overflow: hidden; display: flex; }
+.parts .bar i { display: block; height: 100%; }
+.parts .n { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.legend { display: flex; gap: 14px; color: var(--muted); font-size: 12px; margin-top: 10px; flex-wrap: wrap; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.feed { max-height: 430px; overflow: auto; margin: 0; padding: 0; list-style: none; }
+.feed li { padding: 7px 0; border-bottom: 1px dashed var(--line); font-size: 13px; }
+.feed li:last-child { border: 0; }
+.feed .w { color: var(--muted); font-size: 12px; }
+.toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 18px 0 10px; }
+.toolbar input { border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; min-width: 240px; background: #fff; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 5px 11px; cursor: pointer; font-size: 13px; }
+.chip.on { background: var(--prim); border-color: var(--prim); color: #fff; }
+.tablewrap { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; color: var(--muted); font-weight: 600; padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; cursor: pointer; user-select: none; background: #fbfbfe; position: sticky; top: 0; }
+th.sorted::after { content: " ▾"; } th.sorted.asc::after { content: " ▴"; }
+td { padding: 9px 12px; border-bottom: 1px solid #f1f0f8; vertical-align: middle; }
+tr:hover td { background: #faf9ff; cursor: pointer; }
+.name { font-weight: 600; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+.dot.on { background: var(--ok); } .dot.idle { background: var(--warn); } .dot.off { background: #c9c6dc; }
+.pbar { width: 110px; height: 8px; background: #eeedf6; border-radius: 4px; overflow: hidden; display: inline-block; vertical-align: middle; margin-right: 8px; }
+.pbar i { display: block; height: 100%; background: var(--prim); }
+.tag { display: inline-block; border-radius: 6px; padding: 1px 7px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.tag.ok { background: var(--okbg); color: var(--ok); } .tag.warn { background: var(--warnbg); color: var(--warn); } .tag.bad { background: var(--badbg); color: var(--bad); } .tag.prim { background: var(--primbg); color: var(--prim); } .tag.blue { background: var(--bluebg); color: var(--blue); }
+.last { color: var(--muted); max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.num { font-variant-numeric: tabular-nums; text-align: right; }
+.empty { padding: 40px; text-align: center; color: var(--muted); }
+.drawer { position: fixed; inset: 0 0 0 auto; width: min(620px, 100%); background: #fff; box-shadow: -10px 0 40px rgba(19,11,67,.15); z-index: 20; display: flex; flex-direction: column; transform: translateX(105%); transition: transform .2s ease; }
+.drawer.open { transform: none; }
+.drawer header { padding: 16px 20px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
+.drawer header h3 { margin: 0; font-size: 17px; flex: 1; }
+.drawer .body { padding: 16px 20px; overflow: auto; }
+.pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; margin-bottom: 18px; }
+.pc { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font-size: 12px; }
+.pc b { font-size: 13px; display: block; margin-bottom: 3px; }
+.pc.done { border-color: #bfe6d5; background: #f4fbf8; } .pc.progress { border-color: #c9dcf5; background: #f6f9fe; } .pc.cur { outline: 2px solid var(--prim); }
+.tl { list-style: none; margin: 0; padding: 0; border-left: 2px solid var(--line); }
+.tl li { padding: 6px 0 6px 14px; position: relative; font-size: 13px; }
+.tl li::before { content: ""; position: absolute; left: -6px; top: 11px; width: 10px; height: 10px; border-radius: 50%; background: #c9c6dc; }
+.tl li.validée::before { background: var(--ok); } .tl li.tests::before { background: var(--bad); } .tl li.indice::before { background: var(--warn); } .tl li.exécution::before { background: var(--blue); }
+.tl .t { color: var(--muted); font-size: 12px; margin-right: 6px; font-variant-numeric: tabular-nums; }
+.scrim { position: fixed; inset: 0; background: rgba(19,11,67,.2); z-index: 15; display: none; }
+.scrim.on { display: block; }
+.login { max-width: 380px; margin: 12vh auto; background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 26px; }
+.login h1 { font-size: 20px; margin: 10px 0 6px; }
+.login p { color: var(--muted); margin: 0 0 16px; }
+.login input { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; }
+.msg { color: var(--bad); font-size: 13px; min-height: 18px; }
+.banner { background: var(--warnbg); color: #7a5600; border: 1px solid #f0dca0; border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; }
+@media (max-width: 1100px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } .grid2 { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 600px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } main, .top .in { padding-left: 14px; padding-right: 14px; } .parts .row { grid-template-columns: 120px minmax(0, 1fr) 50px; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><symbol id="hex" viewBox="0 0 64 64"><path d="M32 3 57 17.5v29L32 61 7 46.5v-29z" fill="#fff" stroke="#e5532d" stroke-width="3"/><path d="M21 44V20h7v9h8v-9h7v24h-7v-8h-8v8z" fill="#ff6600"/></symbol></svg>
+<div id="app"></div>
+<script>
+'use strict';
+const PARTS = [
+  ['p01', '01', 'Connexion', 1], ['p02', '02', 'Création des queues', 1], ['p03', '03', "Publication d'un message", 1], ['p04', '04', 'Consommation', 1],
+  ['p05', '05', 'Exchanges et bindings', 1], ['p05b', '05+', "Types d'exchanges", 0], ['p06', '06', 'ACK et NACK', 1], ['p07', '07', 'Durabilité et persistance', 0],
+  ['p08', '08', 'Work queues et prefetch', 0], ['p09', '09', 'Publisher confirms', 0], ['p10', '10', 'Retry, DLX et DLQ', 0], ['p11', '11', 'Incident final', 1]];
+const PN = Object.fromEntries(PARTS.map(p => [p[0], p]));
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let KEY = sessionStorage.getItem('rl-prof-key') || '';
+let data = [], serverNow = Date.now(), skew = 0, filter = 'all', q = '', sortK = 'name', sortAsc = true, openSid = null, timer = 0, lastOk = 0, lastErr = '';
+
+function ago(t) { if (!t) return '—'; const s = Math.max(0, Math.round((Date.now() + skew - t) / 1000)); if (s < 60) return `il y a ${s} s`; const m = Math.round(s / 60); if (m < 60) return `il y a ${m} min`; const h = Math.floor(m / 60); return `il y a ${h} h ${String(m % 60).padStart(2, '0')}`; }
+function hm(t) { return t ? new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '—'; }
+function dur(ms) { if (!ms || ms < 0 || ms > 7 * 864e5) return '—'; const m = Math.round(ms / 60000); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; }
+function state(s) { const age = Date.now() + skew - s.seen; if (age < 70000 && s.visible) return 'on'; if (age < 5 * 60000) return 'idle'; return 'off'; }
+function stLabel(k) { return { on: 'en ligne', idle: 'inactif', off: 'hors ligne' }[k]; }
+function curPart(s) { return s.parts && s.parts[s.current] || {}; }
+function struggling(s) { const p = curPart(s); return p.s !== 'done' && (p.f || 0) >= 3; }
+function finished(s) { return s.mandatoryTotal && s.mandatoryDone >= s.mandatoryTotal; }
+function totals(s) { let a = 0, f = 0, h = 0, r = 0; for (const k in s.parts || {}) { const p = s.parts[k]; a += p.a || 0; f += p.f || 0; h += p.h || 0; r += p.r || 0; } return { a, f, h, r }; }
+function lastAct(s) { const a = s.activity || []; return a[a.length - 1]; }
+function actText(a) { if (!a) return '—'; const p = a.part && PN[a.part] ? `Partie ${PN[a.part][1]} · ` : ''; return p + (a.detail || a.type); }
+
+async function api(method) {
+  const r = await fetch('/api/students', { method: method || 'GET', headers: { 'x-prof-key': KEY }, cache: 'no-store' });
+  let j = {}; try { j = await r.json(); } catch (e) { /* vide */ }
+  if (!r.ok) { const e = new Error(j.error || ('HTTP ' + r.status)); e.status = r.status; throw e; }
+  return j;
+}
+
+function loginView(msg) {
+  $('#app').innerHTML = `<div class="login"><svg class="hex"><use href="#hex"/></svg><h1>Suivi de l'atelier RabbitLab</h1>
+    <p>Tableau de bord réservé à l'enseignant. Saisissez le code enseignant.</p>
+    <input id="k" type="password" autocomplete="current-password" placeholder="Code enseignant">
+    <div class="msg" id="m">${esc(msg || '')}</div><button class="btn primary" id="go" style="width:100%">Ouvrir le tableau de bord</button></div>`;
+  const go = async () => { KEY = $('#k').value.trim(); if (!KEY) return; try { const j = await api(); sessionStorage.setItem('rl-prof-key', KEY); onData(j); mainView(); } catch (e) { $('#m').textContent = e.status === 401 ? 'Code incorrect.' : e.status === 503 ? 'Code correct, mais la base de données (Upstash Redis) n\'est pas encore connectée au projet Vercel.' : 'Erreur : ' + e.message; } };
+  $('#go').onclick = go; $('#k').addEventListener('keydown', e => { if (e.key === 'Enter') go(); }); $('#k').focus();
+}
+
+function onData(j) { data = j.students || []; serverNow = j.now || Date.now(); skew = serverNow - Date.now(); lastOk = Date.now(); lastErr = ''; }
+
+async function refresh() {
+  try { onData(await api()); }
+  catch (e) { if (e.status === 401) { sessionStorage.removeItem('rl-prof-key'); clearInterval(timer); return loginView('Code expiré ou modifié.'); } lastErr = e.message; }
+  render();
+}
+
+function mainView() {
+  $('#app').innerHTML = `<header class="top"><div class="in"><svg class="hex"><use href="#hex"/></svg><div><h1>Suivi de l'atelier RabbitLab</h1><div class="sub">TP RabbitMQ · système de commandes · Master ISI</div></div>
+    <div class="sp"></div><span class="live" id="live"><i></i><span>—</span></span>
+    <button class="btn" id="b-csv">Exporter (CSV)</button><button class="btn danger" id="b-del">Effacer les données</button><button class="btn" id="b-out">Quitter</button></div></header>
+    <main><div id="banner"></div><div class="kpis" id="kpis"></div>
+    <div class="grid2"><div class="card parts"><h2>Avancement par partie</h2><div id="parts"></div>
+      <div class="legend"><span><i style="background:var(--ok)"></i>validée</span><span><i style="background:#9ec2ef"></i>commencée</span><span><i style="background:var(--prim)"></i>étudiants sur cette partie maintenant</span></div></div>
+      <div class="card"><h2>Activité récente</h2><ul class="feed" id="feed"></ul></div></div>
+    <div class="toolbar"><input id="q" placeholder="Rechercher un étudiant…" value="${esc(q)}"><div class="chips" id="chips"></div></div>
+    <div class="tablewrap"><table><thead><tr id="th"></tr></thead><tbody id="tb"></tbody></table></div></main>
+    <div class="scrim" id="scrim"></div><aside class="drawer" id="drawer" aria-label="Détail de l'étudiant"></aside>`;
+  $('#q').oninput = e => { q = e.target.value.toLowerCase(); render(); };
+  $('#b-out').onclick = () => { sessionStorage.removeItem('rl-prof-key'); clearInterval(timer); KEY = ''; loginView(); };
+  $('#b-csv').onclick = exportCSV;
+  $('#b-del').onclick = async () => { if (!confirm('Effacer définitivement les données de tous les étudiants ?\n(À faire avant une nouvelle séance.)')) return; try { await api('DELETE'); await refresh(); } catch (e) { alert('Échec : ' + e.message); } };
+  $('#scrim').onclick = closeDrawer;
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
+  render(); clearInterval(timer); timer = setInterval(refresh, 10000); setInterval(renderLive, 1000);
+}
+
+function renderLive() { const l = $('#live'); if (!l) return; l.classList.toggle('err', !!lastErr); l.lastChild.textContent = lastErr ? 'Erreur : ' + lastErr : `Mis à jour ${ago(lastOk - skew)} · actualisation toutes les 10 s`; }
+
+function render() {
+  if (!$('#kpis')) return;
+  renderLive();
+  const n = data.length, on = data.filter(s => state(s) === 'on').length, fin = data.filter(finished).length;
+  const avg = n ? Math.round(100 * data.reduce((a, s) => a + (s.mandatoryTotal ? s.mandatoryDone / s.mandatoryTotal : 0), 0) / n) : 0;
+  const T = data.reduce((a, s) => { const t = totals(s); a.a += t.a; a.h += t.h; return a; }, { a: 0, h: 0 });
+  const strug = data.filter(s => struggling(s) && state(s) !== 'off').length;
+  $('#kpis').innerHTML = [[n, 'étudiants'], [on, 'en ligne maintenant'], [fin, 'parcours obligatoire terminé'], [avg + ' %', 'progression moyenne (obligatoire)'], [T.a, 'lancements de tests'], [strug, 'en difficulté (≥ 3 échecs sur la partie en cours)']]
+    .map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join('');
+  $('#banner').innerHTML = n ? '' : `<div class="banner">Aucun étudiant pour l'instant. Les étudiants apparaissent ici dès qu'ils ouvrent l'atelier en ligne et saisissent leur nom.</div>`;
+  // parts
+  $('#parts').innerHTML = PARTS.map(([id, num, title, m]) => {
+    const done = data.filter(s => s.parts && s.parts[id] && s.parts[id].s === 'done').length;
+    const prog = data.filter(s => s.parts && s.parts[id] && s.parts[id].s === 'progress').length;
+    const here = data.filter(s => s.current === id && state(s) !== 'off').length;
+    const W = x => n ? (100 * x / n).toFixed(1) : 0;
+    return `<div class="row"><div><b>${num}</b> ${esc(title)}${m ? '' : ' <span class="tag prim">ext.</span>'}</div>
+      <div class="bar" title="${done} validée(s), ${prog} commencée(s)"><i style="width:${W(done)}%;background:var(--ok)"></i><i style="width:${W(prog)}%;background:#9ec2ef"></i></div>
+      <div class="n">${done}/${n}${here ? ` · <b style="color:var(--prim)">${here}</b>` : ''}</div></div>`;
+  }).join('');
+  // feed
+  const ev = [];
+  for (const s of data) for (const a of (s.activity || []).slice(-30)) ev.push({ s, a });
+  ev.sort((x, y) => y.a.t - x.a.t);
+  $('#feed').innerHTML = ev.slice(0, 40).map(({ s, a }) => `<li><b>${esc(s.name || 'Sans nom')}</b> · ${esc(actText(a))}<div class="w">${hm(a.t)} · ${esc(a.type)}</div></li>`).join('') || '<li class="w">Pas encore d\'activité.</li>';
+  // chips
+  const counts = { all: n, on, strug, fin, off: data.filter(s => state(s) === 'off').length };
+  $('#chips').innerHTML = [['all', 'Tous'], ['on', 'En ligne'], ['strug', 'En difficulté'], ['fin', 'Terminé'], ['off', 'Hors ligne']]
+    .map(([k, l]) => `<button class="chip ${filter === k ? 'on' : ''}" data-f="${k}">${l} (${counts[k]})</button>`).join('');
+  for (const c of document.querySelectorAll('[data-f]')) c.onclick = () => { filter = c.dataset.f; render(); };
+  // table
+  const cols = [['name', 'Étudiant'], ['current', 'Partie en cours'], ['mand', 'Obligatoires'], ['ext', 'Extensions'], ['a', 'Tests lancés'], ['f', 'Échecs'], ['h', 'Indices'], ['trophy', 'Trophée'], ['dur', 'Durée'], ['last', 'Dernière action']];
+  $('#th').innerHTML = cols.map(([k, l]) => `<th data-k="${k}" class="${sortK === k ? 'sorted' + (sortAsc ? ' asc' : '') : ''}">${l}</th>`).join('');
+  for (const th of document.querySelectorAll('th[data-k]')) th.onclick = () => { if (sortK === th.dataset.k) sortAsc = !sortAsc; else { sortK = th.dataset.k; sortAsc = th.dataset.k === 'name'; } render(); };
+  let rows = data.filter(s => (!q || (s.name || '').toLowerCase().includes(q)) && (filter === 'all' || (filter === 'on' && state(s) === 'on') || (filter === 'strug' && struggling(s)) || (filter === 'fin' && finished(s)) || (filter === 'off' && state(s) === 'off')));
+  const val = s => { const t = totals(s); return { name: (s.name || '').toLowerCase(), current: s.current, mand: s.mandatoryDone, ext: s.extDone, a: t.a, f: t.f, h: t.h, trophy: s.trophies.length, dur: s.seen - s.started, last: (lastAct(s) || {}).t || 0 }[sortK]; };
+  rows.sort((x, y) => { const a = val(x), b = val(y); return (a > b ? 1 : a < b ? -1 : 0) * (sortAsc ? 1 : -1); });
+  $('#tb').innerHTML = rows.map(s => {
+    const st = state(s), t = totals(s), p = curPart(s), pn = PN[s.current], la = lastAct(s);
+    const curTag = !pn ? '—' : `${pn[1]} · ${esc(pn[2])} ${p.s === 'done' ? '<span class="tag ok">validée</span>' : (p.f || 0) >= 3 ? `<span class="tag bad">${p.f} échecs</span>` : p.a ? `<span class="tag blue">${p.ok || 0}/${p.n || 0}</span>` : ''}`;
+    const tro = s.trophies.length ? `<span class="tag ${s.trophies.includes('Pro') ? 'prim' : 'ok'}">${esc(s.trophies[s.trophies.length - 1])}</span>` : '<span class="w" style="color:var(--muted)">—</span>';
+    return `<tr data-sid="${esc(s.sid)}"><td><span class="name"><span class="dot ${st}" title="${stLabel(st)}"></span>${esc(s.name || 'Sans nom')}</span></td>
+      <td>${curTag}</td>
+      <td><span class="pbar"><i style="width:${s.mandatoryTotal ? 100 * s.mandatoryDone / s.mandatoryTotal : 0}%"></i></span>${s.mandatoryDone}/${s.mandatoryTotal}</td>
+      <td class="num">${s.extDone}/${s.extTotal}</td><td class="num">${t.a}</td><td class="num">${t.f}</td><td class="num">${t.h}</td><td>${tro}</td>
+      <td class="num">${dur(s.seen - s.started)}</td><td class="last" title="${esc(actText(la))}">${esc(actText(la))} · ${ago(la ? la.t : s.seen)}</td></tr>`;
+  }).join('') || `<tr><td colspan="10" class="empty">Aucun étudiant ne correspond.</td></tr>`;
+  for (const tr of document.querySelectorAll('tr[data-sid]')) tr.onclick = () => openDrawer(tr.dataset.sid);
+  if (openSid) openDrawer(openSid, true);
+}
+
+function openDrawer(sid, keep) {
+  const s = data.find(x => x.sid === sid); if (!s) return closeDrawer();
+  openSid = sid; const d = $('#drawer'), st = state(s), t = totals(s);
+  d.innerHTML = `<header><span class="dot ${st}"></span><h3>${esc(s.name || 'Sans nom')}</h3><button class="btn" id="dx">Fermer</button></header><div class="body">
+    <p style="margin-top:0;color:var(--muted)">${stLabel(st)} · vu ${ago(s.seen)} · commencé à ${hm(s.started)} · durée ${dur(s.seen - s.started)}<br>
+    Obligatoires ${s.mandatoryDone}/${s.mandatoryTotal} · extensions ${s.extDone}/${s.extTotal} · ${t.a} tests lancés, ${t.f} échecs, ${t.h} indices, ${t.r} exécutions${s.trophies.length ? ' · trophée ' + esc(s.trophies.join(', ')) : ''}</p>
+    <div class="pgrid">${PARTS.map(([id, num, title, m]) => { const p = (s.parts || {})[id] || {}; return `<div class="pc ${p.s || 'todo'} ${s.current === id ? 'cur' : ''}"><b>${num} · ${esc(title)}</b>
+      ${p.s === 'done' ? `<span class="tag ok">validée ${hm(p.d)}</span>` : p.s === 'progress' ? `<span class="tag blue">en cours</span>` : `<span style="color:var(--muted)">${m ? 'non commencée' : 'extension'}</span>`}
+      <div style="color:var(--muted);margin-top:3px">${p.a || 0} test(s) · ${p.f || 0} échec(s) · ${p.h || 0} indice(s)${p.n ? ` · dernier : ${p.ok}/${p.n}` : ''}</div></div>`; }).join('')}</div>
+    <h3 style="font-size:15px;margin:0 0 8px">Chronologie</h3>
+    <ul class="tl">${(s.activity || []).slice().reverse().map(a => `<li class="${esc(a.type)}"><span class="t">${new Date(a.t).toLocaleTimeString('fr-FR')}</span>${esc(actText(a))} <span class="tag prim" style="font-weight:500">${esc(a.type)}</span></li>`).join('') || '<li>Aucune activité.</li>'}</ul></div>`;
+  $('#dx').onclick = closeDrawer;
+  d.classList.add('open'); $('#scrim').classList.add('on');
+}
+function closeDrawer() { openSid = null; const d = $('#drawer'); if (d) d.classList.remove('open'); const s = $('#scrim'); if (s) s.classList.remove('on'); }
+
+function exportCSV() {
+  const head = ['Nom', 'Statut', 'Vu', 'Début', 'Durée (min)', 'Partie en cours', 'Obligatoires', 'Extensions', 'Tests lancés', 'Échecs', 'Indices', 'Trophées', ...PARTS.map(p => 'Partie ' + p[1])];
+  const lines = [head].concat(data.map(s => { const t = totals(s); return [s.name, stLabel(state(s)), new Date(s.seen).toLocaleString('fr-FR'), s.started ? new Date(s.started).toLocaleString('fr-FR') : '', Math.round((s.seen - s.started) / 60000), PN[s.current] ? PN[s.current][1] : '', `${s.mandatoryDone}/${s.mandatoryTotal}`, `${s.extDone}/${s.extTotal}`, t.a, t.f, t.h, s.trophies.join(' + '),
+    ...PARTS.map(([id]) => { const p = (s.parts || {})[id] || {}; return p.s === 'done' ? 'validée' : p.s === 'progress' ? `en cours (${p.a || 0} tests)` : ''; })]; }));
+  const csv = '\ufeff' + lines.map(r => r.map(v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`).join(';')).join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = `suivi_rabbitlab_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.csv`; document.body.appendChild(a); a.click(); a.remove();
+}
+
+if (KEY) api().then(j => { onData(j); mainView(); }).catch(e => loginView(e.status === 401 ? '' : 'Erreur : ' + e.message)); else loginView();
+</script>
+</body>
+</html>
