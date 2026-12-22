@@ -1181,8 +1181,11 @@ function route() {
   if (h.startsWith('#/about')) return renderTrack('about');
   return renderTrack('overview');
 }
+const STAFF_RE = /-rmq\d{2}\s*$/i;
+const isStaffName = () => STAFF_RE.test(S.name || '');
+const dispName = () => String(S.name || '').replace(STAFF_RE, '').trim();
 function siteHeader(sec) {
-  const ini = (S.name || '?').split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase() || '?';
+  const ini = (dispName() || '?').split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase() || '?';
   const n = MANDATORY.filter(id => S.ex[id].status === 'done').length;
   const nav = [['overview', 'Parcours', '#/'], ['about', 'À propos', '#/about']];
   return `<header id="site-header"><div class="lg-container container rl-hdr">
@@ -1192,7 +1195,7 @@ function siteHeader(sec) {
       <span class="rl-stat" title="Parties validées">${n}/${MANDATORY.length}</span><span class="rl-stat" title="Score">★ <strong>${totalScore()}</strong></span>
       <span class="rl-stat">⏱ <strong id="st-time">00:00</strong></span>
       ${helpBtn()}
-      <div class="c-avatar" style="background-image:url(&quot;${avatarURI(ini)}&quot;)" title="${esc(S.name || 'Étudiant')}"></div>
+      <div class="c-avatar" style="background-image:url(&quot;${avatarURI(ini)}&quot;)" title="${esc(dispName() || 'Étudiant')}${isStaffName() ? ' · équipe (hors concours)' : ''}"></div>
     </div></div></header>`;
 }
 function helpBtn() { return `<button type="button" class="rl-help${S.help ? ' on' : ''}" data-help title="${S.help ? 'Cliquez pour annuler la demande' : 'Prévenir l’équipe : quelqu’un viendra vous aider'}">✋ <span class="lg">${S.help ? 'Aide demandée · annuler' : 'J’ai besoin d’aide'}</span><span class="sm">${S.help ? 'Annuler' : 'Aide'}</span></button>`; }
@@ -1253,12 +1256,13 @@ window.addEventListener('resize', () => { if (homeVertical !== null && $('#page-
 function rankHTML() {
   if (!ONLINE) return '<p class="rl-muted">Le classement en direct s’affiche dans la version en ligne de l’atelier.</p>';
   if (!rankData) return '<p class="rl-muted">Chargement du classement…</p>';
-  if (!rankData.total) return '<p class="rl-muted">Personne n’a encore de points. À vous de jouer !</p>';
+  const staffNote = isStaffName() || (rankData.me && rankData.me.staff) ? '<p class="rl-muted"><b>Compte équipe</b> (nom terminé par -rmq26) : vous êtes hors concours et n’apparaissez pas dans le classement.</p>' : '';
+  if (!rankData.total) return staffNote + '<p class="rl-muted">Personne n’a encore de points. À vous de jouer !</p>';
   const medal = r => r === 1 ? '🥇' : r === 2 ? '🥈' : r === 3 ? '🥉' : r;
-  const me = rankData.me;
+  const me = rankData.me && !rankData.me.staff ? rankData.me : null;
   const row = (x) => `<li class="${me && x.rank === me.rank ? 'me' : ''}"><span class="rk">${medal(x.rank)}</span><span class="nm">${esc(x.name)}${me && x.rank === me.rank ? ' (vous)' : ''}</span><span class="sc">${x.score} pts</span></li>`;
   const inTop = me && rankData.top.some(x => x.rank === me.rank);
-  return `<ol class="rl-rank">${rankData.top.map(row).join('')}${me && !inTop ? `<li class="gap">…</li>${row(me)}` : ''}</ol><p class="rl-muted">${rankData.total} participant${rankData.total > 1 ? 's' : ''} · à égalité de points, le plus rapide passe devant.</p>`;
+  return staffNote + `<ol class="rl-rank">${rankData.top.map(row).join('')}${me && !inTop ? `<li class="gap">…</li>${row(me)}` : ''}</ol><p class="rl-muted">${rankData.total} participant${rankData.total > 1 ? 's' : ''} · à égalité de points, le plus rapide passe devant.</p>`;
 }
 function loadRank() {
   clearTimeout(rankT);
