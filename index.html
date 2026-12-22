@@ -790,8 +790,8 @@ body.editor-mode #page-editor .c-split-pane { flex: 1; min-height: 0; }
 .overlay .steps-demo { gap: 6px; margin: 12px 0; }
 .overlay .steps-demo span { border-radius: 6px; padding: 4px 10px; font-size: 11px; }
 @media (max-width: 1279px) {
-  .summary-article > .lg-container { display: flex !important; flex-direction: column; gap: 32px; }
-  .summary-article .lhs, .summary-article .rhs { width: 100% !important; max-width: none !important; min-width: 0; margin: 0 !important; }
+  .summary-article > .lg-container { display: flex !important; flex-direction: column !important; gap: 32px; }
+  .summary-article .lhs, .summary-article .rhs { flex: 0 0 auto !important; width: 100% !important; max-width: none !important; min-width: 0; margin: 0 !important; }
 }
 /* editor: small and mid screens */
 #page-editor .lhs-footer { flex-wrap: wrap !important; justify-content: flex-end; row-gap: 8px; }
