@@ -3411,7 +3411,7 @@ function restoreCode() {
   const fresh = initState(ex); Object.assign(st, { answers: fresh.answers, order: fresh.order, pool: fresh.pool, code: fresh.code, model: fresh.model, controls: fresh.controls, restartTested: false, published: false });
   view.errLine = null; view.tab = 'ex'; save(); renderCenter();
 }
-function showHint() { const st = stOf(cur()); if (st.hints < 3) { st.hints++; track('indice', cur().id, 'Indice ' + st.hints); } view.hintOpen = true; save(); renderHints(); }
+function showHint() { const st = stOf(cur()); if (st.hints < Math.min(3, (cur().hints || []).length)) { st.hints++; track('indice', cur().id, 'Indice ' + st.hints); } view.hintOpen = true; save(); renderHints(); }
 function dragGutter(el, onMove, axis) {
   el.addEventListener('pointerdown', (e) => {
     e.preventDefault(); el.setPointerCapture(e.pointerId); el.classList.add('drag');
