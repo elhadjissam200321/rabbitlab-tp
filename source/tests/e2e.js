@@ -120,14 +120,14 @@ const sol11 = (c) => c.replace('"order.create");', '"order.created");').replace(
   await page.evaluate(() => { location.hash = '#/'; }); await page.waitForTimeout(300); await page.screenshot({ path: SHOT + '/15c-overview.png', fullPage: true });
   await page.evaluate(() => { location.hash = '#/practice'; }); await page.waitForTimeout(300); await page.screenshot({ path: SHOT + '/15d-practice.png' });
   await page.evaluate(() => { location.hash = '#/about'; }); await page.waitForTimeout(300); await page.screenshot({ path: SHOT + '/15e-about.png' });
-  await page.click('#h-deliv'); await page.waitForTimeout(200);
+  await page.evaluate(() => { location.hash = '#/'; }); await page.waitForTimeout(300); await page.click('a.rl-node[data-deliv]'); await page.waitForTimeout(200);
   await page.screenshot({ path: SHOT + '/16-deliverables.png' });
   const [dz] = await Promise.all([page.waitForEvent('download'), page.click('#d-zip')]); await dz.saveAs('/tmp/gen/ui.zip');
   const [dr] = await Promise.all([page.waitForEvent('download'), page.click('#d-report')]); await dr.saveAs('/tmp/gen/report.html');
   await page.click('.flist li[data-arch]'); await page.screenshot({ path: SHOT + '/17-arch.png' });
   // persistence
   await page.reload(); await page.waitForTimeout(300);
-  log('after reload, mandatory:', await page.locator('.rl-stat').first().innerText(), '| welcome shown:', await page.locator('#w-name').count());
+  log('after reload, mandatory:', await page.locator('.rl-stat').first().innerText() + ' ' + await page.locator('.rl-node.locked').count() + ' locked nodes', '| welcome shown:', await page.locator('#w-name').count());
   const rp = await browser.newPage(); await rp.goto('file:///tmp/gen/report.html'); await rp.screenshot({ path: SHOT + '/18-report.png', fullPage: false }); await rp.close();
   log('blocked requests:', blocked.length, blocked.slice(0, 3));
   log('page errors:', errors.length ? errors : 'none');

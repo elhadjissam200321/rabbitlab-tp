@@ -4,8 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>RabbitLab · Suivi de l'atelier</title>
+<title>TP RabbitLab · Suivi de l'atelier</title>
 <style>
+.helpbox{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#fdecea;border:2px solid #d93025;color:#8a1c14;border-radius:12px;padding:12px 14px;margin-bottom:14px;animation:hb 1.4s ease-in-out infinite}
+@keyframes hb{50%{box-shadow:0 0 0 6px rgba(217,48,37,.15)}}
+.helpme{border:0;background:#d93025;color:#fff;border-radius:999px;padding:6px 12px;font-weight:700;cursor:pointer}
+tr.needhelp td{background:#fff3f2!important}
 :root { --bg:#f6f7fb; --card:#fff; --ink:#130b43; --muted:#5c5589; --line:#e6e3f4; --prim:#604fcd; --primbg:#f0eefd; --ok:#2e9e74; --okbg:#e6f6ef; --warn:#c98a00; --warnbg:#fff6dc; --bad:#d64545; --badbg:#fdecec; --blue:#2e74d0; --bluebg:#e8f1fc; }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif; }
@@ -94,7 +98,7 @@ tr:hover td { background: #faf9ff; cursor: pointer; }
 </style>
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute"><symbol id="hex" viewBox="0 0 64 64"><path d="M32 3 57 17.5v29L32 61 7 46.5v-29z" fill="#fff" stroke="#e5532d" stroke-width="3"/><path d="M21 44V20h7v9h8v-9h7v24h-7v-8h-8v8z" fill="#ff6600"/></symbol></svg>
+<svg width="0" height="0" style="position:absolute"><symbol id="hex" viewBox="0 0 24 24"><path fill="#FF6600" d="M23.035 9.601h-7.677a.956.956 0 01-.962-.962V.962a.956.956 0 00-.962-.956H10.56a.956.956 0 00-.962.956V8.64a.956.956 0 01-.962.962H5.762a.956.956 0 01-.961-.962V.962A.956.956 0 003.839 0H.959a.956.956 0 00-.956.962v22.076A.956.956 0 00.965 24h22.07a.956.956 0 00.962-.962V10.58a.956.956 0 00-.962-.98zm-3.86 8.152a1.437 1.437 0 01-1.437 1.443h-1.924a1.437 1.437 0 01-1.436-1.443v-1.917a1.437 1.437 0 011.436-1.443h1.924a1.437 1.437 0 011.437 1.443z"/></symbol></svg>
 <div id="app"></div>
 <script>
 'use strict';
@@ -184,7 +188,9 @@ function render() {
   const strug = data.filter(s => struggling(s) && state(s) !== 'off').length;
   $('#kpis').innerHTML = [[n, 'étudiants'], [on, 'en ligne maintenant'], [fin, 'parcours terminé (12/12)'], [data.filter(isPro).length, 'trophée Pro (incident final du premier coup)'], [T.a, 'lancements de tests'], [strug, 'en difficulté (≥ 3 échecs sur la partie en cours)']]
     .map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join('');
-  $('#banner').innerHTML = n ? '' : `<div class="banner">Aucun étudiant pour l'instant. Les étudiants apparaissent ici dès qu'ils ouvrent l'atelier en ligne et saisissent leur nom.</div>`;
+  const helpers = data.filter(s => s.help && state(s) !== 'off').sort((a, b) => a.help.t - b.help.t);
+  document.title = (helpers.length ? `(${helpers.length}) ✋ ` : '') + 'Suivi de l\'atelier RabbitLab';
+  $('#banner').innerHTML = (helpers.length ? `<div class="helpbox"><b>✋ ${helpers.length} demande${helpers.length > 1 ? 's' : ''} d'aide</b>${helpers.map(s => `<button class="helpme" data-sid="${esc(s.sid)}">${esc(s.name || 'Sans nom')} · ${PN[s.help.part] ? 'partie ' + PN[s.help.part][1] : 'accueil'} · ${ago(s.help.t)}</button>`).join('')}</div>` : '') + (n ? '' : `<div class="banner">Aucun étudiant pour l'instant. Les étudiants apparaissent ici dès qu'ils ouvrent l'atelier en ligne et saisissent leur nom.</div>`);
   // parts
   $('#parts').innerHTML = PARTS.map(([id, num, title, m]) => {
     const done = data.filter(s => s.parts && s.parts[id] && s.parts[id].s === 'done').length;
@@ -204,6 +210,7 @@ function render() {
   const R = ranked(); const rankOf = new Map(R.map((s, i) => [s.sid, i + 1]));
   const medal = ['🥇', '🥈', '🥉'];
   $('#podium').innerHTML = R.length ? `<div class="podium">${R.slice(0, 3).map((s, i) => `<div class="pod p${i + 1}" data-sid="${esc(s.sid)}"><div class="m">${medal[i]}</div><b>${esc(s.name || 'Sans nom')}</b><div class="sc">${score(s)} <span>/ ${MAX} pts</span></div><div class="w">${finished(s) ? 'terminé en ' + dur(elapsed(s)) : `${PARTS.filter(([id]) => s.parts && s.parts[id] && s.parts[id].s === 'done').length}/12 parties`}${isPro(s) ? ' · <span class="tag prim">Pro</span>' : ''}</div></div>`).join('')}</div>` : '<p style="color:var(--muted)">Pas encore de classement.</p>';
+  for (const el of document.querySelectorAll('.helpme[data-sid]')) el.onclick = () => openDrawer(el.dataset.sid);
   for (const el of document.querySelectorAll('.pod[data-sid]')) el.onclick = () => openDrawer(el.dataset.sid);
   // chips
   const counts = { all: n, on, strug, fin, off: data.filter(s => state(s) === 'off').length };
@@ -221,7 +228,7 @@ function render() {
     const st = state(s), t = totals(s), p = curPart(s), pn = PN[s.current], la = lastAct(s);
     const curTag = !pn ? '—' : `${pn[1]} · ${esc(pn[2])} ${p.s === 'done' ? '<span class="tag ok">validée</span>' : (p.f || 0) >= 3 ? `<span class="tag bad">${p.f} échecs</span>` : p.a ? `<span class="tag blue">${p.ok || 0}/${p.n || 0}</span>` : ''}`;
     const tro = s.trophies.length ? `<span class="tag ${s.trophies.includes('Pro') ? 'prim' : 'ok'}">${esc(s.trophies[s.trophies.length - 1])}</span>` : '<span class="w" style="color:var(--muted)">—</span>';
-    return `<tr data-sid="${esc(s.sid)}"><td class="num"><b>${rankOf.get(s.sid)}</b></td><td><span class="name"><span class="dot ${st}" title="${stLabel(st)}"></span>${esc(s.name || 'Sans nom')}</span></td>
+    return `<tr data-sid="${esc(s.sid)}"${s.help ? ' class="needhelp"' : ''}><td class="num"><b>${rankOf.get(s.sid)}</b></td><td><span class="name"><span class="dot ${st}" title="${stLabel(st)}"></span>${esc(s.name || 'Sans nom')}${s.help ? ' <span class="tag bad">✋ aide</span>' : ''}</span></td>
       <td class="num"><b>${score(s)}</b></td><td>${curTag}</td>
       <td><span class="pbar"><i style="width:${100 * PARTS.filter(([id]) => s.parts && s.parts[id] && s.parts[id].s === 'done').length / PARTS.length}%"></i></span>${PARTS.filter(([id]) => s.parts && s.parts[id] && s.parts[id].s === 'done').length}/12</td><td class="num">${t.a}</td><td class="num">${t.f}</td><td class="num">${t.h}</td><td>${tro}</td>
       <td class="num">${dur(s.seen - s.started)}</td><td class="last" title="${esc(actText(la))}">${esc(actText(la))} · ${ago(la ? la.t : s.seen)}</td></tr>`;

@@ -21,6 +21,7 @@ module.exports = async (req, res) => {
     mandatoryDone: Number(b.mandatoryDone) || 0, mandatoryTotal: Number(b.mandatoryTotal) || 0,
     extDone: Number(b.extDone) || 0, extTotal: Number(b.extTotal) || 0,
     errors: Number(b.errors) || 0,
+    help: b.help && typeof b.help === 'object' ? { t: Number(b.help.t) || 0, part: String(b.help.part || '').slice(0, 8) } : null,
     trophies: Array.isArray(b.trophies) ? b.trophies.slice(0, 3).map(String) : [],
     parts: b.parts && typeof b.parts === 'object' ? b.parts : {},
     activity: Array.isArray(b.activity) ? b.activity.slice(-150).map((a) => ({ t: Number(a.t) || 0, type: String(a.type || '').slice(0, 20), part: a.part ? String(a.part).slice(0, 8) : null, detail: String(a.detail || '').slice(0, 200) })) : [],

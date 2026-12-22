@@ -160,7 +160,7 @@ RL.quizText = (ex, st) => ex.questions.map((q, i) => {
 /* ===== 01 — Connexion (niveau 1 : questions) ===== */
 EX.push(quizPart({
   id: 'p01', num: '01', title: 'Connexion', level: 1, mandatory: true, minutes: 2, file: 'Questions',
-  brief: "Avant d'écrire du code : qui parle à qui, par quel protocole, et à travers quoi ? Répondez aux cinq questions, puis lancez les tests.",
+  brief: "Avant d'écrire du code : qui parle à qui, par quel protocole, et à travers quoi ? Répondez aux cinq questions, puis validez vos réponses.",
   questions: [
     { id: 'q1', type: 'single', prompt: 'Dans une architecture avec RabbitMQ, le service de commandes envoie un événement. Où va-t-il ?',
       options: ['Directement au service de paiement', 'Au broker RabbitMQ, qui le garde jusqu’à ce qu’un consumer le lise', 'Dans une base de données partagée par tous les services', 'Par un appel de méthode distante (RMI)'], answer: 1,

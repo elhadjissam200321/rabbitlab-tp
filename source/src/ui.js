@@ -254,6 +254,8 @@ const exIconURI = (ex) => { const L = LESSONS[ex.id] || {}; return svgURI(`<circ
 const TRACK_URI = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path d="M32 3 57 17.5v29L32 61 7 46.5v-29z" fill="#fff" stroke="#e5532d" stroke-width="3"/><path d="M21 44V20h7v9h8v-9h7v24h-7v-8h-8v8z" fill="#ff6600"/></svg>');
 const WORDMARK_URI = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 150 32"><path d="M15 2 28 9.5v15L15 32 2 24.5v-15z" fill="#fff" stroke="#130B43" stroke-width="2.4"/><path d="M10 23V11h3.5v4.5h3V11H20v12h-3.5v-4h-3v4z" fill="#ff6600"/><text x="36" y="23" font-family="Poppins,sans-serif" font-weight="700" font-size="19" fill="#130B43">RabbitLab</text></svg>');
 const FACE_URI = TRACK_URI;
+const RMQ_PATH = 'M23.035 9.601h-7.677a.956.956 0 01-.962-.962V.962a.956.956 0 00-.962-.956H10.56a.956.956 0 00-.962.956V8.64a.956.956 0 01-.962.962H5.762a.956.956 0 01-.961-.962V.962A.956.956 0 003.839 0H.959a.956.956 0 00-.956.962v22.076A.956.956 0 00.965 24h22.07a.956.956 0 00.962-.962V10.58a.956.956 0 00-.962-.98zm-3.86 8.152a1.437 1.437 0 01-1.437 1.443h-1.924a1.437 1.437 0 01-1.436-1.443v-1.917a1.437 1.437 0 011.436-1.443h1.924a1.437 1.437 0 011.437 1.443z';
+const LOGO_URI = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#FF6600" d="${RMQ_PATH}"/></svg>`);
 const trophyURI = (t, on) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">${trophySVG(t, on).replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '')}</svg>`);
 const avatarURI = (ini) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8B7EE8"/><stop offset="1" stop-color="#604FCD"/></linearGradient></defs><rect width="40" height="40" fill="url(#g)"/><text x="20" y="25" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="600" font-size="14" fill="#fff">${esc(ini)}</text></svg>`);
 const ED_CLASS = { completed: '--completed', in_progress: '--started', available: '--available', locked: '--locked' };
@@ -267,14 +269,14 @@ function renderEdbar() {
   const ex = cur(), st = stOf(ex), bar = $('#edbar'); if (!bar) return;
   const passed = st.results && st.results.every(x => x.ok);
   const runs = ex.runs.map(r => `<button type="button" class="btn-enhanced btn-s rl-run" data-run="${r.id}" title="Exécuter dans le broker simulé">${img(IC.play)}<span>${esc(r.label)}</span></button>`).join('');
-  bar.innerHTML = `<button type="button" class="btn-enhanced btn-s !ms-0 me-auto ask-chatgpt-btn" id="eb-hint">${img(IC.help, '', '')}<span>Bloqué ? Obtenir de l'aide</span></button>
+  bar.innerHTML = `<button type="button" class="btn-enhanced btn-s !ms-0 me-auto ask-chatgpt-btn" id="eb-hint">${img(IC.help, '', '')}<span>${ex.kind === 'quiz' ? 'Indice' : 'Bloqué ? Obtenir un indice'}</span></button>
     ${runs}
-    <div class="run-tests-btn"><button type="button" class="btn-enhanced btn-s" id="eb-test" aria-keyshortcuts="Control+Enter">${img(IC.run)}<span>Lancer les tests</span><span class="c-shortcut-keys kb-shortcut" aria-hidden="true"><span class="--modifier">Ctrl</span>${img(IC.enter)}</span></button></div>
+    <div class="run-tests-btn"><button type="button" class="btn-enhanced btn-s" id="eb-test" aria-keyshortcuts="Control+Enter">${img(IC.run)}<span>${ex.kind === 'quiz' ? 'Valider mes réponses' : 'Lancer les tests'}</span><span class="c-shortcut-keys kb-shortcut" aria-hidden="true"><span class="--modifier">Ctrl</span>${img(IC.enter)}</span></button></div>
     <div class="submit-btn"><button type="button" class="btn-primary btn-s" id="eb-submit"${passed ? '' : ' disabled'}><span>Soumettre</span></button></div>`;
   for (const b of $$('[data-run]', bar)) b.onclick = () => doRun(b.dataset.run);
   $('#eb-test').onclick = doTests;
   $('#eb-submit').onclick = () => { if (!(st.results && st.results.every(x => x.ok))) return; st.submitted = Date.now(); track('soumise', ex.id, 'Partie soumise'); save(); toast(`Partie ${ex.num} soumise.`); go('#/ex/' + ex.id); };
-  $('#eb-hint').onclick = () => { showHint(); setPanel('instr'); setTimeout(() => { const h = $('#hintbox'); if (h) h.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 30); };
+  $('#eb-hint').onclick = () => { showHint(); if (ex.kind === 'quiz') { const h = $('#view #hintbox'); if (h) h.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; } setPanel('instr'); setTimeout(() => { const h = $('#hintbox'); if (h) h.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 30); };
 }
 function revealPanel() { if (innerWidth <= 900) { const t = $('#ptabs'); if (t) t.scrollIntoView({ block: 'start', behavior: 'smooth' }); } }
 function setPanel(k) {
@@ -356,7 +358,7 @@ function renderVerdict() { renderTests(); }
 /* ---------------- blanks */
 function quizHTML(ex, st) {
   const res = st.results || [];
-  return `<div class="quiz"><div class="quiz-head">${esc(levelTag(ex))} · ${ex.questions.length} questions · ${pointsOf(ex)} points</div>${ex.questions.map((q, i) => {
+  return `<div class="quiz"><div class="quiz-head"><b>Partie ${ex.num} · ${esc(ex.title)}</b> · ${ex.questions.length} questions · ${pointsOf(ex)} points</div><p class="quiz-brief">${esc(ex.brief)}</p>${quizVerdict(ex, st)}${ex.questions.map((q, i) => {
     const r = res[i], a = st.answers[q.id];
     const cls = r ? (r.ok ? 'ok' : 'ko') : '';
     const opts = q.options.map((o, k) => { const on = q.type === 'multi' ? Array.isArray(a) && a.includes(k) : a !== undefined && a !== '' && Number(a) === k;
@@ -364,7 +366,14 @@ function quizHTML(ex, st) {
     return `<div class="qcard ${cls}" data-q="${esc(q.id)}"><div class="qnum">${i + 1}</div><div class="qbody"><p class="qp">${esc(q.prompt)}${q.type === 'multi' ? ' <em>(plusieurs réponses)</em>' : ''}</p>
       ${q.code ? `<pre class="qcode"><code>${q.code.split('\n').map(hl).join('\n')}</code></pre>` : ''}<div class="qopts">${opts}</div>
       ${r ? `<p class="qfb">${r.ok ? '✓ ' + esc(q.why) : '✗ ' + esc(r.msg)}</p>` : ''}</div></div>`;
-  }).join('')}<p class="quiz-foot">Répondez à toutes les questions puis cliquez sur « Lancer les tests ». Chaque tentative échouée et chaque indice réduisent les points de la partie.</p></div>`;
+  }).join('')}<p class="quiz-foot">Répondez à toutes les questions puis cliquez sur « Valider mes réponses ». Chaque validation ratée et chaque indice retirent des points.</p><h3 class="quiz-hint-h">Besoin d’un indice ?</h3><div id="hintbox"></div></div>`;
+}
+function quizVerdict(ex, st) {
+  const r = st.results; if (!r) return '';
+  const ok = r.filter(x => x.ok).length, all = ok === r.length;
+  const idx = EX.indexOf(ex), nx = EX[idx + 1];
+  return all ? `<div class="quiz-verdict ok"><b>Bravo ! ${ok}/${r.length} bonnes réponses.</b>${nx ? `<a class="rl-btn" href="#/edit/${nx.id}">Partie suivante : ${esc(nx.title)} →</a>` : ''}</div>`
+    : `<div class="quiz-verdict ko"><b>${ok}/${r.length} bonnes réponses.</b> Corrigez les questions en rouge, puis validez à nouveau.</div>`;
 }
 function bindQuiz(ex, st) {
   for (const inp of $$('.qcard input', $('#view'))) inp.addEventListener('change', () => {
@@ -547,7 +556,7 @@ function bindBuilder(ex, st) {
 function bindWorkspace(ex, st) {
   const v = $('#view');
   for (const f of $$('[data-fold]', v)) f.onclick = () => { const box = f.nextElementSibling; box.hidden = !box.hidden; f.textContent = (box.hidden ? '▸' : '▾') + f.textContent.slice(1); };
-  if (ex.kind === 'quiz') bindQuiz(ex, st);
+  if (ex.kind === 'quiz') { bindQuiz(ex, st); renderHints(); }
   else if (ex.kind === 'order') { bindBlanks(v, ex); bindOrder(ex, st); }
   else if (ex.kind === 'blanks') bindBlanks(v, ex);
   else if (ex.kind === 'editor') bindEditor(ex, st);
@@ -642,8 +651,8 @@ function doTests() {
   track(ok ? 'validée' : 'tests', ex.id, `${results.filter(r => r.ok).length}/${results.length} tests réussis` + (ok ? '' : ' ; 1er échec : ' + ((results.find(r => !r.ok) || {}).name || '')));
   save();
   save(); renderParts(); renderCrumb();
-  if (ex.kind === 'quiz') renderCenter();
-  renderPanel(); setPanel('results'); revealPanel();
+  renderPanel(); setPanel('results');
+  if (ex.kind === 'quiz') { renderCenter(); const v = $('#view'); if (v) v.scrollTop = 0; window.scrollTo(0, 0); } else revealPanel();
   if (ok && MANDATORY.every(id => S.ex[id].status === 'done') && ex.mandatory) toast('Parcours obligatoire terminé : le projet et le rapport sont disponibles dans « Livrables ».');
 }
 
@@ -991,8 +1000,7 @@ function welcome() {
   const ov = document.createElement('div'); ov.className = 'overlay';
   ov.innerHTML = `<div class="modal narrow" role="dialog" aria-label="Bienvenue"><header><h2>TP RabbitMQ : système distribué de gestion des commandes</h2></header><div class="body">
     <p>Vous allez construire, pas à pas, le système de commandes d'une boutique : un <b>Order Producer</b>, un broker RabbitMQ et trois services consommateurs (<b>Payment</b>, <b>Inventory</b>, <b>Notification</b>).</p>
-    <div class="steps-demo"><span>1 · DÉCOUVERTE</span><span>2 · COMPRÉHENSION</span><span>3 · PRATIQUE</span><span>4 · EXPERT</span></div>
-    <p>12 parties en 4 niveaux, de plus en plus difficiles : <b>1. Découverte</b> (questions), <b>2. Compréhension</b> (lire du code, choisir), <b>3. Pratique</b> (compléter du code), <b>4. Expert</b> (code complet). Chaque partie débloque la suivante.</p><p>Chaque partie rapporte des points ; les tests échoués et les indices en retirent. À égalité, le plus rapide l'emporte.</p>
+    <p>12 parties, de plus en plus difficiles : d’abord des questions, puis du code à lire, à compléter et enfin à écrire. Chaque partie réussie débloque la suivante.</p><p>Chaque partie rapporte des points ; les tests échoués et les indices en retirent. À égalité, le plus rapide l'emporte. <b>1<sup>re</sup> place : 1 mois de ChatGPT Plus</b> ; 2<sup>e</sup> et 3<sup>e</sup> places : coupon −50 %.</p>
     <p class="note">L'exécution est simulée dans le navigateur : aucun broker réel, aucune connexion réseau. À la fin, vous obtenez un projet Java à tester sur un vrai RabbitMQ.</p>
     ${ONLINE ? '<p class="note">Version en ligne : votre nom et votre progression (parties, tests, indices) sont transmis à l\'enseignant pour le suivi de l\'atelier.</p>' : ''}
     <label class="f" for="w-name">Nom et prénom (obligatoire, apparaît dans le rapport)</label><input class="f" id="w-name" autocomplete="name" placeholder="ex. : Amina El Idrissi">
@@ -1156,30 +1164,84 @@ function route() {
 function siteHeader(sec) {
   const ini = (S.name || '?').split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase() || '?';
   const n = MANDATORY.filter(id => S.ex[id].status === 'done').length;
-  const nav = [['overview', 'Parcours', '#/'], ['practice', 'Exercices', '#/practice'], ['about', 'À propos', '#/about']];
-  return `<header id="site-header"><div class="lg-container container">
-    <a class="exercism-link xl:block" href="#/"><img alt="RabbitLab" class="c-icon wordmark" src="${WORDMARK_URI}"><img alt="RabbitLab" class="c-icon face" src="${FACE_URI}"></a>
-    <nav class="signed-in" role="navigation"><ul>${nav.map(([k, l, href]) => `<li class="nav-element${k === sec ? ' current' : ''}"><a class="nav-element-link nav-element-focusable" href="${href}"><span class="nav-element-label">${l}</span></a></li>`).join('')}</ul></nav>
-    <div class="user-section">
-      <span class="rl-stat" title="Parties validées">${n}/${MANDATORY.length} parties</span><span class="rl-stat" title="Score : chaque partie rapporte des points, réduits par les tests échoués et les indices">★ <strong>${totalScore()}</strong> pts</span>
+  const nav = [['overview', 'Parcours', '#/'], ['about', 'À propos', '#/about']];
+  return `<header id="site-header"><div class="lg-container container rl-hdr">
+    <a class="rl-brand" href="#/"><img alt="" src="${LOGO_URI}"><span>TP RabbitLab</span></a>
+    <nav class="rl-nav" role="navigation">${nav.map(([k, l, href]) => `<a class="${k === sec ? 'on' : ''}" href="${href}">${l}</a>`).join('')}</nav>
+    <div class="rl-user">
+      <span class="rl-stat" title="Parties validées">${n}/${MANDATORY.length}</span><span class="rl-stat" title="Score">★ <strong>${totalScore()}</strong></span>
       <span class="rl-stat">⏱ <strong id="st-time">00:00</strong></span>
-      <button type="button" class="btn-secondary btn-s" id="h-deliv">${img(IC.download)}<span>Livrables</span></button>
+      ${helpBtn()}
       <div class="c-avatar" style="background-image:url(&quot;${avatarURI(ini)}&quot;)" title="${esc(S.name || 'Étudiant')}"></div>
     </div></div></header>`;
 }
-function trackHeader(tab) {
-  const tabs = [['overview', 'Aperçu', '#/', IC.overview], ['practice', 'Exercices', '#/practice', IC.exercises], ['about', 'À propos de RabbitMQ', '#/about', IC.info]];
-  return `<header class="c-track-header"><div class="lg-container container"><div class="flex items-center"><div class="flex-grow w-100">
-    <div class="flex items-center relative lg:static">
-      <img alt="RabbitMQ" class="c-track-icon me-16 lg:me-20" src="${TRACK_URI}">
-      <div class="flex flex-col md:flex-row md:items-center"><div class="text-h1 md:me-24">RabbitMQ</div>
-        <div class="students hidden lg:flex items-center">${img(IC.students)}<span>${EX.length} parties · 4 niveaux · ${MAX_SCORE} points</span></div>
-        <div class="tags lg:hidden mt-8"><div class="c-tag --practice-mode --compact">${img(IC.practice)}<span>Mode TP</span></div></div></div>
-    </div>
-    <div class="tabs overflow-x-auto">${tabs.map(([k, l, href, ic]) => `<a class="c-tab-2${k === tab ? ' selected' : ''}" href="${href}">${img(ic)}<span>${l}</span></a>`).join('')}</div>
-  </div>
-  <div class="mr-84 hidden lg:flex items-center ml-auto"><div class="tags mr-32"><div class="c-tag --practice-mode --compact">${img(IC.practice)}<span>Mode TP · exécution simulée</span></div></div></div>
-  </div></div></header>`;
+function helpBtn() { return `<button type="button" class="rl-help${S.help ? ' on' : ''}" data-help title="${S.help ? 'Cliquez pour annuler la demande' : 'Prévenir l’équipe : quelqu’un viendra vous aider'}">${S.help ? '✋ Aide demandée · annuler' : '✋ J’ai besoin d’aide'}</button>`; }
+function toggleHelp() {
+  if (S.help) { S.help = null; track('aide', S.current, 'Demande d’aide annulée'); toast('Demande d’aide annulée.'); }
+  else { S.help = { t: Date.now(), part: S.current || null }; track('aide', S.current, 'Demande d’aide'); toast(ONLINE ? 'Demande envoyée : un membre de l’équipe arrive.' : 'Levez la main : un membre de l’équipe arrive.'); }
+  save(); scheduleSync(100);
+  for (const b of $$('[data-help]')) b.outerHTML = helpBtn();
+  for (const b of $$('[data-help]')) b.onclick = toggleHelp;
+}
+const LV_COLOR = ['', '#7c4dff', '#ff8a00', '#1e88e5', '#e0a800'];
+function pathSVG(vertical) {
+  const nodes = EX.map((e, i) => ({ e, i })).concat([{ final: true, i: EX.length }]);
+  const N = nodes.length;
+  let W, H, pts;
+  if (vertical) {
+    W = 360; H = 70 + N * 92;
+    pts = nodes.map((nd, i) => [62 + (i % 2 ? 22 : 0), 52 + i * 92]);
+  } else {
+    W = 1000; H = 430; const top = Math.ceil(N / 2), xs = (k, c) => 80 + k * (840 / (c - 1));
+    pts = nodes.map((nd, i) => i < top ? [xs(i, top), 110 + (i % 2 ? 26 : -6)] : [xs(top - 1 - (i - top), top), 318 + ((i - top) % 2 ? -26 : 6)]);
+  }
+  const doneIdx = EX.reduce((m, e, i) => stOf(e).status === 'done' ? i : m, -1);
+  const allDone = EX.every(e => stOf(e).status === 'done');
+  const seg = (a, b) => { const [x1, y1] = a, [x2, y2] = b; if (!vertical && Math.abs(y2 - y1) > 120) return `M${x1} ${y1} C${x1 + 90} ${y1} ${x2 + 90} ${y2} ${x2} ${y2}`; const mx = (x1 + x2) / 2, my = (y1 + y2) / 2; return vertical ? `M${x1} ${y1} Q${x1 + (x2 > x1 ? -30 : 30)} ${my} ${x2} ${y2}` : `M${x1} ${y1} Q${mx} ${y1 + (y2 > y1 ? -30 : 30)} ${x2} ${y2}`; };
+  let lines = '', dots = '';
+  for (let i = 1; i < N; i++) {
+    const on = i - 1 <= doneIdx && i <= doneIdx + 1, lv = nodes[i].final ? 4 : nodes[i].e.level;
+    lines += `<path d="${seg(pts[i - 1], pts[i])}" fill="none" stroke="${on ? LV_COLOR[lv] : '#d9dce3'}" stroke-width="${on ? 7 : 5}" stroke-linecap="round"${on ? '' : ' stroke-dasharray="2 11"'}/>`;
+  }
+  const wrap = (t, max) => { const w = t.split(' '), out = ['']; for (const x of w) { if ((out[out.length - 1] + ' ' + x).trim().length > max && out[out.length - 1]) out.push(x); else out[out.length - 1] = (out[out.length - 1] + ' ' + x).trim(); } return out.slice(0, 2); };
+  nodes.forEach((nd, i) => {
+    const [x, y] = pts[i];
+    if (nd.final) {
+      const c = allDone ? '#e0a800' : '#c3c8d2';
+      dots += `<a href="#/" data-deliv class="rl-node${allDone ? '' : ' locked'}"><title>Projet final : livrables</title><circle cx="${x}" cy="${y}" r="27" fill="${allDone ? '#fff6cc' : '#eef0f4'}" stroke="${c}" stroke-width="4"/><text x="${x}" y="${y + 7}" text-anchor="middle" font-size="22">🏁</text>`
+        + (vertical ? `<text class="pl" x="${x + 46}" y="${y + 5}">Projet final</text>` : `<text class="pl" x="${x}" y="${y + 52}" text-anchor="middle">Projet final</text>`) + '</a>';
+      return;
+    }
+    const e = nd.e, s = statusOf(e), col = LV_COLOR[e.level];
+    const cur = s === 'available' || s === 'in_progress';
+    const fill = s === 'completed' ? col : s === 'locked' ? '#eef0f4' : '#fff', stroke = s === 'locked' ? '#c3c8d2' : col;
+    const inner = s === 'completed' ? `<path d="M${x - 9} ${y + 1} l6 6 l12 -13" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>`
+      : s === 'locked' ? `<g fill="none" stroke="#9aa1ad" stroke-width="2.6"><rect x="${x - 8}" y="${y - 2}" width="16" height="12" rx="2" fill="#9aa1ad"/><path d="M${x - 5} ${y - 2} v-4 a5 5 0 0 1 10 0 v4"/></g>`
+      : `<text x="${x}" y="${y + 6}" text-anchor="middle" font-size="17" font-weight="800" fill="${col}">${e.num}</text>`;
+    const lab = wrap(e.title, vertical ? 30 : 15);
+    const vl = wrap(e.num + ' · ' + e.title, 24);
+    const label = vertical ? vl.map((l, k) => `<text class="pl${s === 'locked' ? ' dim' : ''}" x="${x + 44}" y="${y + 5 + (k - (vl.length - 1) / 2) * 18}">${esc(l)}</text>`).join('')
+      : lab.map((l, k) => `<text class="pl${s === 'locked' ? ' dim' : ''}" x="${x}" y="${y + 50 + k * 18}" text-anchor="middle">${esc(l)}</text>`).join('');
+    dots += `<a href="#/ex/${e.id}" class="rl-node${s === 'locked' ? ' locked' : ''}"><title>Partie ${e.num} · ${esc(e.title)} — ${STATUS_FR[s]}</title>${cur ? `<circle class="pulse" cx="${x}" cy="${y}" r="30" fill="none" stroke="${col}" stroke-width="3"/>` : ''}<circle cx="${x}" cy="${y}" r="${cur ? 26 : 22}" fill="${fill}" stroke="${stroke}" stroke-width="${cur ? 5 : 4}"/>${inner}${label}</a>`;
+  });
+  return `<svg viewBox="0 0 ${W} ${H}" class="rl-pathsvg${vertical ? ' v' : ''}" role="img" aria-label="Parcours des 12 parties">${lines}${dots}</svg>`;
+}
+let rankT = 0, rankData = null, homeVertical = null;
+window.addEventListener('resize', () => { if (homeVertical !== null && $('#page-home') && (innerWidth < 760) !== homeVertical) route(); });
+function rankHTML() {
+  if (!ONLINE) return '<p class="rl-muted">Le classement en direct s’affiche dans la version en ligne de l’atelier.</p>';
+  if (!rankData) return '<p class="rl-muted">Chargement du classement…</p>';
+  if (!rankData.total) return '<p class="rl-muted">Personne n’a encore de points. À vous de jouer !</p>';
+  const medal = r => r === 1 ? '🥇' : r === 2 ? '🥈' : r === 3 ? '🥉' : r;
+  const me = rankData.me;
+  const row = (x) => `<li class="${me && x.rank === me.rank ? 'me' : ''}"><span class="rk">${medal(x.rank)}</span><span class="nm">${esc(x.name)}${me && x.rank === me.rank ? ' (vous)' : ''}</span><span class="sc">${x.score} pts</span></li>`;
+  const inTop = me && rankData.top.some(x => x.rank === me.rank);
+  return `<ol class="rl-rank">${rankData.top.map(row).join('')}${me && !inTop ? `<li class="gap">…</li>${row(me)}` : ''}</ol><p class="rl-muted">${rankData.total} participant${rankData.total > 1 ? 's' : ''} · à égalité de points, le plus rapide passe devant.</p>`;
+}
+function loadRank() {
+  clearTimeout(rankT);
+  if (!ONLINE || !$('#rank-body')) return;
+  fetch('/api/ranking?sid=' + encodeURIComponent(S.sid || ''), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(d => { if (d) rankData = d; const b = $('#rank-body'); if (b) b.innerHTML = rankHTML(); }).catch(() => {}).finally(() => { if ($('#rank-body')) rankT = setTimeout(loadRank, 20000); });
 }
 function renderTrack(tab) {
   replayState.token++;
@@ -1187,46 +1249,25 @@ function renderTrack(tab) {
   const pct = Math.round(1000 * counts.completed / EX.length) / 10;
   const groups = s => EX.filter(e => statusOf(e) === s);
   let main = '';
-  if (tab === 'overview') {
+  if (tab === 'overview' || tab === 'practice') {
+    tab = 'overview';
     const next = EX.find(e => statusOf(e) === 'in_progress') || EX.find(e => statusOf(e) === 'available');
-    main = `<article class="summary-article"><div class="lg-container container">
-      <div class="lhs">
-        <section class="progress-chart mb-24">
-          <h2>Vous avez fait <em>${String(pct).replace('.', ',')} %</em> du parcours RabbitMQ. <strong>${pct === 100 ? 'Parcours terminé ! 🏆' : pct ? 'Continuez comme ça ! 🚀' : 'C\'est parti ! 🚀'}</strong></h2>
-          <div class="c-progress"><div class="bar" style="width: ${pct}%"></div><img alt="RabbitMQ" class="c-track-icon" src="${TRACK_URI}"><div class="completed-icon">${img(IC.check, 'completed', 'Terminé')}</div></div>
-          <div class="c-react-component c-react-wrapper-student-exercise-status-chart"><div class="exercises">${EX.map(e => `<a href="#/ex/${e.id}" class="c-ed ${ED_CLASS[statusOf(e)]} --practice" title="Partie ${e.num} · ${esc(e.title)} — ${STATUS_FR[statusOf(e)]}"></a>`).join('')}</div></div>
-          <div class="key">${['completed', 'in_progress', 'available', 'locked'].map(s => `<div class="item"><div class="c-ed ${ED_CLASS[s]}"></div><div class="status">${STATUS_FR[s]}</div><div class="count">${counts[s]}</div></div>`).join('')}<div class="item total"><div class="status">Total des exercices</div><div class="count">${EX.length}</div></div></div>
-        </section>
-        <div class="stats-boxes">${[['completed', counts.completed > 1 ? 'Exercices terminés' : 'Exercice terminé'], ['in_progress', 'Exercices en cours'], ['available', counts.available > 1 ? 'Exercices disponibles' : 'Exercice disponible']].map(([s, l]) => `<a class="stats-box" href="#/practice?s=${s}"><div class="info"><div class="count">${counts[s]}</div><h3>${l}</h3><div class="icons">${groups(s).slice(0, 5).map(e => `<img alt="${esc(e.title)}" class="c-icon c-exercise-icon" src="${exIconURI(e)}">`).join('')}</div></div>${img(IC.chevR, 'action-icon')}</a>`).join('')}</div>
-        <section class="trophy-cabinet" id="trophy-cabinet">
-          <h2 class="text-h4 mb-2 text-center">Vitrine des trophées RabbitMQ</h2>
-          <p class="text-p-base text-textColor6 mb-20 text-center">Votre score : <strong>${totalScore()}</strong> / ${MAX_SCORE} points. Chaque test échoué et chaque indice réduisent les points de la partie.</p>
-          <div class="c-react-component c-react-wrapper-track-trophies"><div class="trophies rl-trophies">${TROPHIES.map(t => { const on = t.ok(); return `<div class="trophy ${on ? 'acquired' : 'not-acquired'}" title="${esc(t.criteria)}"><div class="icon"><img alt="" width="128" height="128" class="c-icon" src="${trophyURI(t, true)}"></div><div class="title">${on ? t.name : 'Verrouillé · ' + t.name}</div></div>`; }).join('')}</div></div>
-          <ul class="text-p-base list-disc ml-20 mt-20 rl-crit">${TROPHIES.map(t => `<li class="mb-2"><strong>${t.name} :</strong> ${esc(t.criteria)}</li>`).join('')}</ul>
-        </section>
-      </div>
-      <div class="rhs flex flex-col gap-32">
-        <section><h3 class="text-h4 mb-12">${next && statusOf(next) === 'in_progress' ? 'Reprendre…' : 'Prochain exercice…'}</h3>
-          ${next ? `<a class="flex items-start bg-backgroundColorA px-16 py-12 shadow-base hover:shadow-smZ1 rounded-5 mb-8" href="#/ex/${next.id}"><img alt="" class="me-8 h-[32px] w-[32px] rounded-circle" src="${exIconURI(next)}"><div class="flex flex-col mr-auto"><h5 class="text-h6">${esc(next.title)}</h5><div class="text-textColor6 leading-150">Partie ${next.num} · ≈ ${next.minutes} min</div></div></a>` : '<p class="text-p-base">Toutes les parties sont terminées. Bravo !</p>'}
-          <a class="c-prominent-link mb-12 --with-bg" href="#/practice"><span>Voir tous les exercices</span>${img(IC.arrowR)}</a></section>
-        <section><h3 class="text-h4 mb-6">Livrables…</h3><p class="text-p-base text-textColor6 mb-12">Le projet Maven et le rapport sont générés à partir des parties terminées.</p><button type="button" class="btn-primary btn-m" data-deliv>Ouvrir les livrables</button></section>
-        <section><h3 class="text-h4 mb-6">Bloqué ? Explorez la documentation…</h3><ul class="text-p-base list-disc ml-20">
-          <li class="mb-2"><a href="#/about">À propos de RabbitMQ</a></li>
-          <li class="mb-2"><a href="https://www.rabbitmq.com/tutorials/tutorial-one-java" target="_blank" rel="noopener">Tutoriels officiels (Java)</a></li>
-          <li class="mb-2"><a href="#" data-about>Comment fonctionne le simulateur</a></li></ul></section>
-      </div></div></article>`;
-  } else if (tab === 'practice') {
-    const q = new URLSearchParams((location.hash.split('?')[1]) || ''); const filt = q.get('s') || 'all';
-    const tabBtn = (k, l, n) => `<a href="#/practice${k === 'all' ? '' : '?s=' + k}" class="c-tab${filt === k ? ' selected' : ''}">${k === 'all' ? '' : `<div class="c-ed ${ED_CLASS[k]}"></div>`}<span data-text="${l}">${l}</span><div class="count">${n}</div></a>`;
-    const widget = (e) => { const s = statusOf(e); return `<a class="c-exercise-widget --${s === 'completed' ? 'completed' : s === 'in_progress' ? 'started' : s} --interactive" href="#/ex/${e.id}" data-title="${esc((e.title + ' ' + e.num).toLowerCase())}"><img alt="" class="c-icon c-exercise-icon" src="${exIconURI(e)}"><div class="--info"><div class="--title">${esc(e.title)}</div><div class="--data"><div class="c-exercise-status-tag ${TAG_CLASS[s]} --small">${STATUS_FR[s]}</div><div class="c-exercise-type-tag ${e.level >= 3 ? '--concept' : '--tutorial'} --small">${esc(levelTag(e))}</div></div><div class="--blurb">Partie ${e.num} · ${esc((LESSONS[e.id] || {}).blurb || '')}</div></div></a>`; };
-    main = `<article class="content"><header class="page-header"><div class="lg-container container flex-col sm:flex-row">
-        <img alt="" class="c-icon graphic mb-16 md:mb-0" src="${TRACK_URI}">
-        <div class="info text-center sm:text-start"><h1>Les exercices RabbitMQ</h1><p>Un seul projet fil rouge : le système de commandes d'une boutique. 4 niveaux, du plus simple au plus difficile : chaque partie réussie débloque la suivante.</p></div></div></header>
-      <section class="exercises"><div class="c-react-component c-react-wrapper-student-exercise-list"><div class="lg-container container">
-        <div class="c-search-bar"><input class="--search" placeholder="Rechercher par titre" type="text" id="ex-search"></div>
-        <div class="tabs">${tabBtn('all', 'Tous les exercices', EX.length)}${tabBtn('completed', 'Terminés', counts.completed)}${tabBtn('in_progress', 'En cours', counts.in_progress)}${tabBtn('available', 'Disponibles', counts.available)}${tabBtn('locked', 'Verrouillés', counts.locked)}</div>
-        <div class="exercises grid-cols-1 md:grid-cols-2">${EX.filter(e => filt === 'all' || statusOf(e) === filt).map(widget).join('')}</div>
-      </div></div></section></article>`;
+    const vertical = innerWidth < 760;
+    main = `<div class="rl-home lg-container container">
+      <section class="rl-card rl-journey">
+        <div class="rl-jhead"><h1>Vous avez fait <em>${String(pct).replace('.', ',')} %</em> du parcours. <span>${pct === 100 ? 'Parcours terminé ! 🏆' : pct ? 'Continuez comme ça ! 🚀' : 'C’est parti ! 🚀'}</span></h1>
+          <div class="rl-pbar"><i style="width:${pct}%"></i></div></div>
+        <div class="rl-path">${pathSVG(vertical)}</div>
+        <div class="rl-legend"><span><i class="d done"></i>Terminée</span><span><i class="d cur"></i>À faire</span><span><i class="d lock"></i>Verrouillée</span><span class="sep">Chaque partie réussie débloque la suivante.</span></div>
+      </section>
+      <aside class="rl-side">
+        <section class="rl-card rl-next">${next ? `<h3>${statusOf(next) === 'in_progress' ? 'Reprendre' : 'Prochaine partie'}</h3><a class="rl-nextlink" href="#/ex/${next.id}"><span class="n" style="background:${LV_COLOR[next.level]}">${next.num}</span><span><b>${esc(next.title)}</b><small>${pointsOf(next)} points · ≈ ${next.minutes} min</small></span><span class="go">→</span></a>` : '<h3>Parcours terminé</h3><button type="button" class="rl-btn" data-deliv>Télécharger le projet final</button>'}</section>
+        <section class="rl-card"><h3>Classement <span class="live">${ONLINE ? '● en direct' : ''}</span></h3><div id="rank-body">${rankHTML()}</div></section>
+        <section class="rl-card rl-prize"><h3>Récompenses</h3>
+          <div class="pz p1"><span class="ic">🥇</span><span><b>1<sup>re</sup> place</b><small>1 mois de ChatGPT Plus</small></span></div>
+          <div class="pz"><span class="ic">🥈🥉</span><span><b>2<sup>e</sup> et 3<sup>e</sup> places</b><small>Coupon −50 % sur ChatGPT Plus</small></span></div>
+          <p class="rl-muted">Votre score : <b>${totalScore()}</b> / ${MAX_SCORE}. Chaque test échoué et chaque indice retirent des points.</p></section>
+      </aside></div>`;
   } else {
     main = `<section class="about-section pb-48 md:pb-64"><div class="lg-container"><div class="inner flex-col md:flex-row">
       <div class="info mb-32 md:mb-0"><div class="c-textual-content --large"><h2>À propos de RabbitMQ</h2>
@@ -1243,15 +1284,18 @@ function renderTrack(tab) {
       <h2><em class="c-underline">${EX.length} exercices pratiques</em> sur RabbitMQ. De la connexion au retry avec DLQ.</h2><hr class="c-divider">
       <p>Progressez avec des exercices qui testent votre compréhension des concepts dans un broker simulé.</p>
       <div class="exercises">${EX.slice(0, 3).map(e => `<a class="exercise" href="#/ex/${e.id}"><img alt="" class="c-icon c-exercise-icon" src="${exIconURI(e)}"><div class="exercise-info"><h3>${esc(e.title)}</h3><p>${esc((LESSONS[e.id] || {}).blurb || '')}</p></div>${img(IC.chevR, 'action-icon')}</a>`).join('')}</div>
-      <a class="c-prominent-link" href="#/practice"><span>Voir tous les exercices RabbitMQ</span>${img(IC.arrowR)}</a>
+      <a class="c-prominent-link" href="#/"><span>Voir le parcours</span>${img(IC.arrowR)}</a>
     </div></div></div></section>`;
   }
-  $('#site').innerHTML = siteHeader(tab) + `<div id="${tab === 'overview' ? 'page-track-show' : tab === 'practice' ? 'page-exercises-index' : 'page-track-about'}">${trackHeader(tab)}${main}</div>`;
+  $('#site').innerHTML = siteHeader(tab) + `<div id="${tab === 'overview' ? 'page-home' : 'page-track-about'}">${main}</div>`;
+  if (tab === 'overview') { loadRank(); homeVertical = innerWidth < 760; }
   if ($('#ex-search')) $('#ex-search').oninput = (e) => { const v = e.target.value.toLowerCase().trim(); for (const c of $$('.c-exercise-widget')) c.style.display = !v || c.dataset.title.includes(v) ? '' : 'none'; };
   if ($('#expand-btn')) $('#expand-btn').onclick = () => { const x = $('#expander'); x.classList.toggle('compressed'); $('#expand-btn').textContent = x.classList.contains('compressed') ? 'Lire la suite sur RabbitMQ' : 'Réduire'; };
   bindSite(); window.scrollTo(0, 0);
 }
 function bindSite() {
+  for (const b of $$('[data-help]')) b.onclick = toggleHelp;
+  for (const a of $$('a[data-deliv]')) a.onclick = (e) => { e.preventDefault(); if (EX.every(x => stOf(x).status === 'done')) openDeliverables(); else toast('Le projet final se débloque quand les 12 parties sont réussies.'); };
   if ($('#h-deliv')) $('#h-deliv').onclick = openDeliverables;
   for (const b of $$('[data-deliv]')) b.onclick = openDeliverables;
   for (const b of $$('[data-about]')) b.onclick = (e) => { e.preventDefault(); openAbout(); };
@@ -1265,14 +1309,14 @@ function renderExPage(ex) {
     ? `<div class="action-box completed"><div class="action-box-content"><h3>Exercice résolu</h3><p class="mb-12">${st.attempts || 0} lancement${(st.attempts || 0) > 1 ? 's' : ''} des tests, ${st.fails || 0} en échec, ${st.hints || 0} indice${(st.hints || 0) > 1 ? 's' : ''}. Le code de cette partie est intégré au projet.</p><div class="flex gap-12 flex-wrap"><a class="btn-secondary btn-m" href="#/edit/${ex.id}">Rouvrir l'éditeur</a>${next ? `<a class="btn-primary btn-m" href="#/ex/${next.id}">Partie ${next.num} →</a>` : ''}</div></div></div>`
     : `<div class="action-box"><div class="action-box-content"><h3>${s === 'in_progress' ? 'Exercice en cours' : 'Prêt à commencer ?'}</h3><p class="mb-12">${s === 'in_progress' ? `Reprenez là où vous vous êtes arrêté.${st.attempts ? ` ${st.attempts} lancement${st.attempts > 1 ? 's' : ''} des tests jusqu'ici.` : ''}` : 'Lisez le cours ci-contre, puis ouvrez l\'éditeur. Le code s\'exécute dans un broker simulé dans le navigateur.'}</p><a class="btn-primary btn-m" href="#/edit/${ex.id}">${s === 'in_progress' ? 'Continuer dans l\'éditeur' : 'Commencer dans l\'éditeur'}</a></div></div>`;
 
-  $('#site').innerHTML = siteHeader('practice') + `<div id="page-exercise-show">
+  $('#site').innerHTML = siteHeader('overview') + `<div id="page-exercise-show">
     <header class="c-exercise-header"><div class="c-track-breadcrumbs"><div class="lg-container container">
-      <a href="#/"><img alt="RabbitMQ" class="c-track-icon" src="${TRACK_URI}"><div class="span">RabbitMQ</div></a><div class="seperator">/</div>
-      <a href="#/practice">Exercices</a><div class="seperator">/</div><div class="exercise-title">${esc(ex.title)}</div></div></div>
+      <a href="#/"><img alt="RabbitMQ" class="c-track-icon" src="${LOGO_URI}"><div class="span">RabbitMQ</div></a><div class="seperator">/</div>
+      <a href="#/">Parcours</a><div class="seperator">/</div><div class="exercise-title">${esc(ex.title)}</div></div></div>
       <div class="flex"><div class="content lg-container container flex items-center relative">
         <img alt="${esc(ex.title)}" class="c-icon c-exercise-icon self-start md:self-center" src="${exIconURI(ex)}">
         <div class="flex-grow flex flex-col md:flex-row"><div class="info"><h1>${esc(ex.title)} ${s === 'completed' ? img(IC.check, '', 'Exercice terminé') : ''}</h1>
-          <div class="tags mb-16 lg:mb-0"><div class="c-exercise-status-tag ${TAG_CLASS[s]}">${STATUS_FR[s]}</div><div class="c-exercise-type-tag ${ex.level >= 3 ? '--concept' : '--tutorial'}">${esc(levelTag(ex))} · ${LEVEL_FMT[ex.level]} · ${pointsOf(ex)} pts · ≈ ${ex.minutes} min</div></div></div></div></div></div>
+          <div class="tags mb-16 lg:mb-0"><div class="c-exercise-status-tag ${TAG_CLASS[s]}">${STATUS_FR[s]}</div><div class="c-exercise-type-tag --tutorial">Partie ${ex.num} · ${pointsOf(ex)} pts · ≈ ${ex.minutes} min</div></div></div></div></div></div>
       <div class="lg-container navbar"><div class="tabs"><a class="c-tab selected" href="#/ex/${ex.id}">${img(IC.overview)}<span data-text="Aperçu">Aperçu</span></a></div>
         <div class="c-combo-button"><a class="--primary-segment" href="#/edit/${ex.id}">Ouvrir dans l'éditeur</a></div></div>
     </header>
@@ -1301,13 +1345,14 @@ function openEditor(id) {
   if (S.current !== id || !view.opened) track('ouverture', id, 'Éditeur ouvert'); view.opened = true;
   S.current = id; view.tab = 'ex'; save();
   const ex = cur();
-  $('#site').innerHTML = `<div id="app"><div id="page-editor">
+  $('#site').innerHTML = `<div id="app"><div id="page-editor" class="${ex.kind === 'quiz' ? 'rl-quizmode' : ''}">
     <div class="header">
       <a href="#/ex/${ex.id}" class="close-btn">${img(IC.back)}Retour à l'exercice</a>
       <div class="title"><div class="track">RabbitMQ</div><div class="divider">/</div><div class="exercise" id="crumb-part">${esc(ex.title)}</div></div>
       <div class="options">
         <button class="settings-btn" id="tb-reset" title="Redémarrer le broker simulé à vide (le code est conservé)">${img(IC.reset, '', 'Redémarrer le broker')}</button>
         <button class="settings-btn" id="tb-restore" title="Revenir au code de départ">${img(IC.restore, '', 'Code de départ')}</button>
+        ${helpBtn()}
         <button class="more-btn" id="b-about" title="Aide : fonctionnement du simulateur">${img(IC.help, '', 'Aide')}</button>
       </div></div>
     <div class="c-split-pane">
@@ -1325,6 +1370,7 @@ function openEditor(id) {
       </div>
     </div></div></div>`;
   $('#b-about').onclick = openAbout;
+  for (const b of $$('[data-help]')) b.onclick = toggleHelp;
   $('#tb-reset').onclick = resetBroker;
   $('#tb-restore').onclick = restoreCode;
   renderCenter(); renderPanel(); window.scrollTo(0, 0);
@@ -1352,7 +1398,7 @@ function summary() {
   return { sid: S.sid, name: S.name || '', started: S.started || 0, now: Date.now(), current: S.current, page: location.hash || '#/',
     mandatoryDone: MANDATORY.filter(id => S.ex[id].status === 'done').length, mandatoryTotal: MANDATORY.length,
     extDone: EX.filter(e => !e.mandatory && S.ex[e.id].status === 'done').length, extTotal: EX.filter(e => !e.mandatory).length,
-    errors: errorsTotal(), score: totalScore(), trophies: TROPHIES.filter(t => t.ok()).map(t => t.name), visible: document.visibilityState === 'visible',
+    errors: errorsTotal(), score: totalScore(), help: S.help || null, trophies: TROPHIES.filter(t => t.ok()).map(t => t.name), visible: document.visibilityState === 'visible',
     parts, activity: (S.activity || []).slice(-150) };
 }
 function sync() {
