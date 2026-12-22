@@ -17,7 +17,7 @@ const names = ['Amina El Idrissi','Youssef Bennani','Sara Alaoui','Omar Tazi','N
   await p.screenshot({ path: '/tmp/prof-login.png' });
   await p.fill('#k', 'test-key-123'); await p.keyboard.press('Enter'); await p.waitForTimeout(1500);
   await p.screenshot({ path: '/tmp/prof-full.png', fullPage: true });
-  await p.click('tr[data-sid]'); await p.waitForTimeout(600); await p.screenshot({ path: '/tmp/prof-drawer.png' });
+  await p.waitForTimeout(1500); await p.screenshot({ path: '/tmp/prof-full.png', fullPage: true }); await p.click('#det summary'); await p.waitForTimeout(300); await p.screenshot({ path: '/tmp/prof-det.png', fullPage: true }); await p.click('tr[data-sid]'); await p.waitForTimeout(600); await p.screenshot({ path: '/tmp/prof-drawer.png' });
   const m = await b.newPage({ viewport: { width: 390, height: 844 } }); await m.goto('http://127.0.0.1:8787/prof'); await m.waitForTimeout(300); await m.fill('#k', 'test-key-123'); await m.keyboard.press('Enter'); await m.waitForTimeout(1500); await m.screenshot({ path: '/tmp/prof-mobile.png', fullPage: true });
   console.log('errors', er); await b.close();
 })();
