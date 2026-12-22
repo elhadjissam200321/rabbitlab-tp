@@ -668,6 +668,6 @@ EX.push({
   project: () => ({ incident: true })
 });
 
-RL.EXERCISES = EX; RL.newSession = session;
+RL.EXERCISES = EX; RL.newSession = session; RL.quizPart = quizPart;
 RL.P11_CODE = P11_CODE; RL.P06_CODE = P06_CODE;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -11,12 +11,12 @@ const fmtT = (ms) => (ms / 1000).toFixed(1).replace('.', ',') + ' s';
 const MANDATORY = EX.filter(e => e.mandatory).map(e => e.id);
 const LEVELS = { 1: 'Découverte', 2: 'Compréhension', 3: 'Pratique', 4: 'Expert' };
 const LEVEL_FMT = { 1: 'questions', 2: 'questions et choix', 3: 'code à compléter', 4: 'code complet' };
-const pointsOf = (ex) => ex.id === 'p11' ? 300 : ({ 1: 50, 2: 100, 3: 150, 4: 200 })[ex.level] || 100;
+const pointsOf = (ex) => ex.points ? ex.points : ex.id === 'p11' ? 300 : ({ 1: 50, 2: 100, 3: 150, 4: 200 })[ex.level] || 100;
 function partScore(ex) { const st = stOf(ex); if (st.status !== 'done') return 0; return Math.round(pointsOf(ex) * Math.max(0.3, 1 - 0.1 * (st.fails || 0) - 0.15 * (st.hints || 0))); }
 function totalScore() { return EX.reduce((a, e) => a + partScore(e), 0); }
 const MAX_SCORE = EX.reduce((a, e) => a + pointsOf(e), 0);
 const levelTag = (ex) => `Niveau ${ex.level} · ${LEVELS[ex.level]}`;
-const STORE = 'rabbitlab-tp-v2';
+const STORE = 'rabbitlab-tp-v3';
 
 /* ================================================================ state */
 function initState(ex) {
@@ -653,7 +653,7 @@ function doTests() {
   save(); renderParts(); renderCrumb();
   renderPanel(); setPanel('results');
   if (ex.kind === 'quiz') { renderCenter(); const v = $('#view'); if (v) v.scrollTop = 0; window.scrollTo(0, 0); } else revealPanel();
-  if (ok && MANDATORY.every(id => S.ex[id].status === 'done') && ex.mandatory) toast('Parcours obligatoire terminé : le projet et le rapport sont disponibles dans « Livrables ».');
+  if (ok && MANDATORY.every(id => S.ex[id].status === 'done') && ex.mandatory) toast('Les 6 parties sont terminées ! Les questions bonus sont débloquées.');
 }
 
 /* ================================================================ bottom panel */
@@ -1000,7 +1000,7 @@ function welcome() {
   const ov = document.createElement('div'); ov.className = 'overlay';
   ov.innerHTML = `<div class="modal narrow" role="dialog" aria-label="Bienvenue"><header><h2>TP RabbitMQ : système distribué de gestion des commandes</h2></header><div class="body">
     <p>Vous allez construire, pas à pas, le système de commandes d'une boutique : un <b>Order Producer</b>, un broker RabbitMQ et trois services consommateurs (<b>Payment</b>, <b>Inventory</b>, <b>Notification</b>).</p>
-    <p>12 parties, de plus en plus difficiles : d’abord des questions, puis du code à lire, à compléter et enfin à écrire. Chaque partie réussie débloque la suivante.</p><p>Chaque partie rapporte des points ; les tests échoués et les indices en retirent. À égalité, le plus rapide l'emporte. <b>1<sup>re</sup> place : 1 mois de ChatGPT Plus</b> ; 2<sup>e</sup> et 3<sup>e</sup> places : coupon −50 %.</p>
+    <p>6 parties de questions, une par thème du cours, puis 3 parties bonus pour gagner plus de points. Chaque partie réussie débloque la suivante.</p><p>Chaque partie rapporte des points ; les tests échoués et les indices en retirent. À égalité, le plus rapide l'emporte. <b>1<sup>re</sup> place : 1 mois de ChatGPT Plus</b> ; 2<sup>e</sup> et 3<sup>e</sup> places : coupon −25 %.</p>
     <p class="note">L'exécution est simulée dans le navigateur : aucun broker réel, aucune connexion réseau. À la fin, vous obtenez un projet Java à tester sur un vrai RabbitMQ.</p>
     ${ONLINE ? '<p class="note">Version en ligne : votre nom et votre progression (parties, tests, indices) sont transmis à l\'enseignant pour le suivi de l\'atelier.</p>' : ''}
     <label class="f" for="w-name">Nom et prénom (obligatoire, apparaît dans le rapport)</label><input class="f" id="w-name" autocomplete="name" placeholder="ex. : Amina El Idrissi">
@@ -1034,7 +1034,7 @@ const RES = {
   all: ['Tous les tutoriels RabbitMQ', 'https://www.rabbitmq.com/tutorials']
 };
 /* Videos: put a file name (in the same folder as this HTML file) or a URL in `src` to show a real video. */
-const LESSONS = {
+const OLD_LESSONS = {
   p01: { blurb: 'Ouvrir une connexion au broker et un channel.', icon: 'plug', color: '#e8f0ff',
     lesson: ["Une application ne parle pas directement à une autre : elle parle au broker RabbitMQ, avec le protocole AMQP 0-9-1, sur le port 5672.",
       "La Connection est une connexion TCP longue durée vers le broker. L'ouvrir coûte cher : on en ouvre une par application.",
@@ -1110,6 +1110,25 @@ const LESSONS = {
     example: '// Aucun nouveau code : relisez, exécutez, observez, corrigez.',
     res: ['reliability', 'confirms'] }
 };
+const LESSONS = {
+  p01: { blurb: 'Producer, broker, Consumer : qui fait quoi.', icon: 'route', color: '#efe9ff',
+    lesson: ["Dans une application distribuée, les services ne s'appellent pas directement : ils s'échangent des messages par l'intermédiaire d'un broker, RabbitMQ.",
+      "Le Producer envoie (publie) un message. Le broker le reçoit, le range dans une ou plusieurs queues. Le Consumer lit les messages de sa queue et les traite.",
+      "La communication est asynchrone : le message attend dans la queue, donc le Producer n'a pas besoin que le Consumer soit disponible au même moment."],
+    points: ['Producer : envoie les messages.', 'Broker (RabbitMQ) : reçoit, stocke et distribue.', 'Consumer : lit et traite les messages.', 'Un message peut être copié dans plusieurs queues.'],
+    example: 'Order Service (Producer)  →  RabbitMQ  →  Payment Service (Consumer)\n                                  →  Inventory Service (Consumer)', res: ['t1', 'all'] },
+  p02: OLD_LESSONS.p01,
+  p03: { blurb: 'Comment un message trouve la bonne queue.', icon: 'send', color: '#e9f8ef',
+    lesson: ["Le Producer publie toujours sur un exchange, jamais directement dans une queue.",
+      "Un binding relie un exchange à une queue avec une binding key. Le message porte une routing key : l'exchange compare la routing key aux binding keys pour choisir les queues.",
+      "Il existe un exchange par défaut, dont le nom est la chaîne vide \"\" : il envoie le message dans la queue dont le nom est égal à la routing key."],
+    points: ['basicPublish(exchange, routingKey, propriétés, corps)', 'queueBind(queue, exchange, bindingKey)', 'Exchange par défaut : "" ; routing key = nom de la queue.'],
+    example: 'channel.basicPublish("", "payment.queue", null, body);\nchannel.queueBind("payment.queue", "orders.exchange", "order.created");', res: ['t3', 't4'] },
+  p04: Object.assign({}, OLD_LESSONS.p05b, { points: OLD_LESSONS.p05.points }),
+  p05: Object.assign({}, OLD_LESSONS.p02, { points: OLD_LESSONS.p02.points.concat(['Message persistant : MessageProperties.PERSISTENT_TEXT_PLAIN.', 'Pour ne rien perdre au redémarrage : exchange durable + queue durable + message persistant.']) }),
+  p06: OLD_LESSONS.p06,
+  b1: OLD_LESSONS.p08, b2: OLD_LESSONS.p09, b3: OLD_LESSONS.p10
+};
 const ICON_PATHS = {
   plug: '<path d="M18 8v8M30 8v8M14 16h20v6a10 10 0 0 1-20 0zM24 32v8" />',
   queue: '<rect x="8" y="17" width="32" height="14" rx="3"/><path d="M15 17v14M22 17v14M29 17v14"/>',
@@ -1138,7 +1157,7 @@ const TROPHIES = [
   { id: 'intermediate', name: 'Intermédiaire', metal: '#8d99ab', light: '#e7ebf1', criteria: 'Terminer le niveau 3 (parties 06 à 09).',
     ok: () => EX.filter(e => e.level <= 3).every(e => stOf(e).status === 'done') },
   { id: 'pro', name: 'Pro', metal: '#d9a514', light: '#fbefc4', criteria: 'Réussir l’incident final (partie 11) du premier coup, sans indice.',
-    ok: () => { const st = S.ex.p11; return st && st.status === 'done' && st.attempts === 1 && !st.hints && EX.every(e => stOf(e).status === 'done'); } }
+    ok: () => { const st = S.ex.p11; return !!st && st.status === 'done' && st.attempts === 1 && !st.hints && EX.every(e => stOf(e).status === 'done'); } }
 ];
 const trophySVG = (t, on) => `<svg viewBox="0 0 120 110" class="tsvg" aria-hidden="true"><g fill="${on ? t.light : '#f1f2f5'}" stroke="${on ? t.metal : '#d7dae0'}" stroke-width="3" stroke-linejoin="round">
   <path d="M38 18h44v22c0 14-10 24-22 24S38 54 38 40z"/><path d="M38 24H24c0 14 6 22 16 24M82 24h14c0 14-6 22-16 24" fill="none"/><path d="M54 64h12v14H54z"/><rect x="40" y="78" width="40" height="10" rx="3"/><rect x="34" y="88" width="52" height="10" rx="3"/></g>
@@ -1185,7 +1204,7 @@ function toggleHelp() {
 }
 const LV_COLOR = ['', '#7c4dff', '#ff8a00', '#1e88e5', '#e0a800'];
 function pathSVG(vertical) {
-  const nodes = EX.map((e, i) => ({ e, i })).concat([{ final: true, i: EX.length }]);
+  const nodes = EX.map((e, i) => ({ e, i }));
   const N = nodes.length;
   let W, H, pts;
   if (vertical) {
@@ -1203,7 +1222,7 @@ function pathSVG(vertical) {
     const on = i - 1 <= doneIdx && i <= doneIdx + 1, lv = nodes[i].final ? 4 : nodes[i].e.level;
     lines += `<path d="${seg(pts[i - 1], pts[i])}" fill="none" stroke="${on ? LV_COLOR[lv] : '#d9dce3'}" stroke-width="${on ? 7 : 5}" stroke-linecap="round"${on ? '' : ' stroke-dasharray="2 11"'}/>`;
   }
-  const wrap = (t, max) => { const w = t.split(' '), out = ['']; for (const x of w) { if ((out[out.length - 1] + ' ' + x).trim().length > max && out[out.length - 1]) out.push(x); else out[out.length - 1] = (out[out.length - 1] + ' ' + x).trim(); } return out.slice(0, 2); };
+  const wrap = (t, max) => { const w = t.split(' '), out = ['']; for (const x of w) { if ((out[out.length - 1] + ' ' + x).trim().length > max && out[out.length - 1]) out.push(x); else out[out.length - 1] = (out[out.length - 1] + ' ' + x).trim(); } return out.slice(0, 3); };
   nodes.forEach((nd, i) => {
     const [x, y] = pts[i];
     if (nd.final) {
@@ -1217,14 +1236,15 @@ function pathSVG(vertical) {
     const fill = s === 'completed' ? col : s === 'locked' ? '#eef0f4' : '#fff', stroke = s === 'locked' ? '#c3c8d2' : col;
     const inner = s === 'completed' ? `<path d="M${x - 9} ${y + 1} l6 6 l12 -13" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>`
       : s === 'locked' ? `<g fill="none" stroke="#9aa1ad" stroke-width="2.6"><rect x="${x - 8}" y="${y - 2}" width="16" height="12" rx="2" fill="#9aa1ad"/><path d="M${x - 5} ${y - 2} v-4 a5 5 0 0 1 10 0 v4"/></g>`
-      : `<text x="${x}" y="${y + 6}" text-anchor="middle" font-size="17" font-weight="800" fill="${col}">${e.num}</text>`;
-    const lab = wrap(e.title, vertical ? 30 : 15);
-    const vl = wrap(e.num + ' · ' + e.title, 24);
+      : `<text x="${x}" y="${y + 6}" text-anchor="middle" font-size="${e.bonus ? 15 : 17}" font-weight="800" fill="${col}">${e.bonus ? '★' : e.num}</text>`;
+    const ttl = e.bonus ? 'Bonus : ' + e.title.replace('Bonus · ', '') : e.title;
+    const lab = wrap(ttl, vertical ? 30 : 15);
+    const vl = wrap((e.bonus ? '★ ' : e.num + ' · ') + e.title.replace('Bonus · ', 'Bonus : '), 24);
     const label = vertical ? vl.map((l, k) => `<text class="pl${s === 'locked' ? ' dim' : ''}" x="${x + 44}" y="${y + 5 + (k - (vl.length - 1) / 2) * 18}">${esc(l)}</text>`).join('')
       : lab.map((l, k) => `<text class="pl${s === 'locked' ? ' dim' : ''}" x="${x}" y="${y + 50 + k * 18}" text-anchor="middle">${esc(l)}</text>`).join('');
     dots += `<a href="#/ex/${e.id}" class="rl-node${s === 'locked' ? ' locked' : ''}"><title>Partie ${e.num} · ${esc(e.title)} — ${STATUS_FR[s]}</title>${cur ? `<circle class="pulse" cx="${x}" cy="${y}" r="30" fill="none" stroke="${col}" stroke-width="3"/>` : ''}<circle cx="${x}" cy="${y}" r="${cur ? 26 : 22}" fill="${fill}" stroke="${stroke}" stroke-width="${cur ? 5 : 4}"/>${inner}${label}</a>`;
   });
-  return `<svg viewBox="0 0 ${W} ${H}" class="rl-pathsvg${vertical ? ' v' : ''}" role="img" aria-label="Parcours des 12 parties">${lines}${dots}</svg>`;
+  return `<svg viewBox="0 0 ${W} ${H}" class="rl-pathsvg${vertical ? ' v' : ''}" role="img" aria-label="Parcours de l’atelier">${lines}${dots}</svg>`;
 }
 let rankT = 0, rankData = null, homeVertical = null;
 window.addEventListener('resize', () => { if (homeVertical !== null && $('#page-home') && (innerWidth < 760) !== homeVertical) route(); });
@@ -1258,14 +1278,14 @@ function renderTrack(tab) {
         <div class="rl-jhead"><h1>Vous avez fait <em>${String(pct).replace('.', ',')} %</em> du parcours. <span>${pct === 100 ? 'Parcours terminé ! 🏆' : pct ? 'Continuez comme ça ! 🚀' : 'C’est parti ! 🚀'}</span></h1>
           <div class="rl-pbar"><i style="width:${pct}%"></i></div></div>
         <div class="rl-path">${pathSVG(vertical)}</div>
-        <div class="rl-legend"><span><i class="d done"></i>Terminée</span><span><i class="d cur"></i>À faire</span><span><i class="d lock"></i>Verrouillée</span><span class="sep">Chaque partie réussie débloque la suivante.</span></div>
+        <div class="rl-legend"><span><i class="d done"></i>Terminée</span><span><i class="d cur"></i>À faire</span><span><i class="d lock"></i>Verrouillée</span><span><b style="color:#e0a800">★</b> Bonus</span><span class="sep">6 parties, puis 3 bonus. Chaque partie réussie débloque la suivante.</span></div>
       </section>
       <aside class="rl-side">
-        <section class="rl-card rl-next">${next ? `<h3>${statusOf(next) === 'in_progress' ? 'Reprendre' : 'Prochaine partie'}</h3><a class="rl-nextlink" href="#/ex/${next.id}"><span class="n" style="background:${LV_COLOR[next.level]}">${next.num}</span><span><b>${esc(next.title)}</b><small>${pointsOf(next)} points · ≈ ${next.minutes} min</small></span><span class="go">→</span></a>` : '<h3>Parcours terminé</h3><button type="button" class="rl-btn" data-deliv>Télécharger le projet final</button>'}</section>
+        <section class="rl-card rl-next">${next ? `<h3>${statusOf(next) === 'in_progress' ? 'Reprendre' : 'Prochaine partie'}</h3><a class="rl-nextlink" href="#/ex/${next.id}"><span class="n" style="background:${LV_COLOR[next.level]}">${next.num}</span><span><b>${esc(next.title)}</b><small>${pointsOf(next)} points · ≈ ${next.minutes} min</small></span><span class="go">→</span></a>` : '<h3>Parcours terminé 🏆</h3><p class="rl-muted">Bravo ! Toutes les parties et tous les bonus sont réussis. Regardez votre place dans le classement.</p>'}</section>
         <section class="rl-card"><h3>Classement <span class="live">${ONLINE ? '● en direct' : ''}</span></h3><div id="rank-body">${rankHTML()}</div></section>
         <section class="rl-card rl-prize"><h3>Récompenses</h3>
           <div class="pz p1"><span class="ic">🥇</span><span><b>1<sup>re</sup> place</b><small>1 mois de ChatGPT Plus</small></span></div>
-          <div class="pz"><span class="ic">🥈🥉</span><span><b>2<sup>e</sup> et 3<sup>e</sup> places</b><small>Coupon −50 % sur ChatGPT Plus</small></span></div>
+          <div class="pz"><span class="ic">🥈🥉</span><span><b>2<sup>e</sup> et 3<sup>e</sup> places</b><small>Coupon −25 % sur ChatGPT Plus</small></span></div>
           <p class="rl-muted">Votre score : <b>${totalScore()}</b> / ${MAX_SCORE}. Chaque test échoué et chaque indice retirent des points.</p></section>
       </aside></div>`;
   } else {
@@ -1307,7 +1327,7 @@ function renderExPage(ex) {
   const idx = EX.indexOf(ex), prev = EX[idx - 1], next = EX[idx + 1];
   const action = s === 'completed'
     ? `<div class="action-box completed"><div class="action-box-content"><h3>Exercice résolu</h3><p class="mb-12">${st.attempts || 0} lancement${(st.attempts || 0) > 1 ? 's' : ''} des tests, ${st.fails || 0} en échec, ${st.hints || 0} indice${(st.hints || 0) > 1 ? 's' : ''}. Le code de cette partie est intégré au projet.</p><div class="flex gap-12 flex-wrap"><a class="btn-secondary btn-m" href="#/edit/${ex.id}">Rouvrir l'éditeur</a>${next ? `<a class="btn-primary btn-m" href="#/ex/${next.id}">Partie ${next.num} →</a>` : ''}</div></div></div>`
-    : `<div class="action-box"><div class="action-box-content"><h3>${s === 'in_progress' ? 'Exercice en cours' : 'Prêt à commencer ?'}</h3><p class="mb-12">${s === 'in_progress' ? `Reprenez là où vous vous êtes arrêté.${st.attempts ? ` ${st.attempts} lancement${st.attempts > 1 ? 's' : ''} des tests jusqu'ici.` : ''}` : 'Lisez le cours ci-contre, puis ouvrez l\'éditeur. Le code s\'exécute dans un broker simulé dans le navigateur.'}</p><a class="btn-primary btn-m" href="#/edit/${ex.id}">${s === 'in_progress' ? 'Continuer dans l\'éditeur' : 'Commencer dans l\'éditeur'}</a></div></div>`;
+    : `<div class="action-box"><div class="action-box-content"><h3>${s === 'in_progress' ? 'Exercice en cours' : 'Prêt à commencer ?'}</h3><p class="mb-12">${s === 'in_progress' ? `Reprenez là où vous vous êtes arrêté.${st.attempts ? ` ${st.attempts} lancement${st.attempts > 1 ? 's' : ''} des tests jusqu'ici.` : ''}` : 'Lisez le cours ci-contre, puis répondez aux questions.'}</p><a class="btn-primary btn-m" href="#/edit/${ex.id}">${s === 'in_progress' ? 'Continuer les questions' : 'Répondre aux questions'}</a></div></div>`;
 
   $('#site').innerHTML = siteHeader('overview') + `<div id="page-exercise-show">
     <header class="c-exercise-header"><div class="c-track-breadcrumbs"><div class="lg-container container">
@@ -1318,7 +1338,7 @@ function renderExPage(ex) {
         <div class="flex-grow flex flex-col md:flex-row"><div class="info"><h1>${esc(ex.title)} ${s === 'completed' ? img(IC.check, '', 'Exercice terminé') : ''}</h1>
           <div class="tags mb-16 lg:mb-0"><div class="c-exercise-status-tag ${TAG_CLASS[s]}">${STATUS_FR[s]}</div><div class="c-exercise-type-tag --tutorial">Partie ${ex.num} · ${pointsOf(ex)} pts · ≈ ${ex.minutes} min</div></div></div></div></div></div>
       <div class="lg-container navbar"><div class="tabs"><a class="c-tab selected" href="#/ex/${ex.id}">${img(IC.overview)}<span data-text="Aperçu">Aperçu</span></a></div>
-        <div class="c-combo-button"><a class="--primary-segment" href="#/edit/${ex.id}">Ouvrir dans l'éditeur</a></div></div>
+        <div class="c-combo-button"><a class="--primary-segment" href="#/edit/${ex.id}">Répondre aux questions</a></div></div>
     </header>
     <div class="lg-container flex flex-col lg:flex-row">
       <div class="flex-shrink-0 mb-32 lg:mb-0 lg:w-[40%]">
@@ -1398,7 +1418,7 @@ function summary() {
   return { sid: S.sid, name: S.name || '', started: S.started || 0, now: Date.now(), current: S.current, page: location.hash || '#/',
     mandatoryDone: MANDATORY.filter(id => S.ex[id].status === 'done').length, mandatoryTotal: MANDATORY.length,
     extDone: EX.filter(e => !e.mandatory && S.ex[e.id].status === 'done').length, extTotal: EX.filter(e => !e.mandatory).length,
-    errors: errorsTotal(), score: totalScore(), help: S.help || null, trophies: TROPHIES.filter(t => t.ok()).map(t => t.name), visible: document.visibilityState === 'visible',
+    errors: errorsTotal(), score: totalScore(), help: S.help || null, trophies: [], visible: document.visibilityState === 'visible',
     parts, activity: (S.activity || []).slice(-150) };
 }
 function sync() {

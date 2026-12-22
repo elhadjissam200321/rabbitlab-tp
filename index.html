@@ -2879,9 +2879,168 @@ EX.push({
   project: () => ({ incident: true })
 });
 
-RL.EXERCISES = EX; RL.newSession = session;
+RL.EXERCISES = EX; RL.newSession = session; RL.quizPart = quizPart;
 RL.P11_CODE = P11_CODE; RL.P06_CODE = P06_CODE;
 })(typeof window !== 'undefined' ? window : globalThis);
+
+/* ==== quiz_parcours.js ==== */
+/* Parcours de l'atelier : 6 parties obligatoires (une par slide du cours) + 3 bonus.
+   Questions faciles, sans code à écrire. Remplace la liste des exercices de code. */
+(function () {
+'use strict';
+const RL = window.RL;
+const quiz = RL.quizPart;
+const S = (prompt, options, answer, why, clue, code) => ({ type: 'single', prompt, options, answer, why, clue, code });
+const M = (prompt, options, answer, why, clue, code) => ({ type: 'multi', prompt, options, answer, why, clue, code });
+const seed = (str) => { let h = 2166136261; for (const c of str) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return () => { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; return ((h >>> 0) % 10000) / 10000; }; };
+// les bonnes réponses ne sont pas toujours à la même place : on mélange les options (ordre fixe pour tout le monde)
+const shuffle = (q, key) => { const rnd = seed(key), idx = q.options.map((_, i) => i); for (let i = idx.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]]; }
+  q.options = idx.map(i => q.options[i]); const map = (a) => idx.indexOf(a); q.answer = Array.isArray(q.answer) ? q.answer.map(map) : map(q.answer); };
+const part = (def) => { def.questions.forEach((q, i) => { q.id = 'q' + (i + 1); shuffle(q, def.id + q.id + 'rl'); }); return quiz(Object.assign({ file: 'Questions', project: () => ({}) }, def)); };
+
+const LIST = [
+part({ id: 'p01', num: '01', title: 'Architecture', level: 1, mandatory: true, points: 100, minutes: 2,
+  brief: 'Qui envoie, qui reçoit, et quel est le rôle de RabbitMQ entre les deux ?',
+  questions: [
+    S('Quel est le rôle de RabbitMQ ?', ['Une base de données', 'Un intermédiaire (broker) qui reçoit, stocke et distribue des messages', 'Un serveur web', 'Un compilateur Java'], 1,
+      'RabbitMQ est un broker de messages : il se place entre les applications.', 'Le mot « broker » veut dire intermédiaire.'),
+    S('Le Producer est…', ['L’application qui envoie les messages', 'L’application qui lit les messages', 'La file d’attente', 'Le port réseau'], 0,
+      'Le Producer produit (publie) les messages.', 'Produire = envoyer.'),
+    S('Le Consumer est…', ['L’application qui envoie les messages', 'L’application qui lit et traite les messages d’une queue', 'Le broker', 'Un exchange'], 1,
+      'Le Consumer consomme les messages qui arrivent dans sa queue.', 'Consommer = recevoir et traiter.'),
+    S('Quel est l’avantage de la communication asynchrone ?', ['Le Producer attend la réponse du Consumer', 'Le Producer n’a pas besoin que le Consumer soit disponible au même moment', 'Les messages sont plus courts', 'Il n’y a plus besoin de réseau'], 1,
+      'Le message attend dans la queue : le Producer et le Consumer travaillent chacun à son rythme.', 'Que se passe-t-il si le Consumer est arrêté ?'),
+    S('Un même message peut-il arriver dans plusieurs queues ?', ['Non, jamais', 'Oui, si plusieurs queues sont liées à l’exchange et correspondent au message', 'Oui, mais seulement avec deux Producers', 'Seulement si le message est vide'], 1,
+      'L’exchange copie le message dans chaque queue dont le binding correspond.', 'Pensez aux bindings.')
+  ],
+  hints: ['Le broker est au milieu, le Producer à gauche, le Consumer à droite.', 'Un exchange peut être lié à plusieurs queues.'] }),
+
+part({ id: 'p02', num: '02', title: 'Connection et Channel', level: 1, mandatory: true, points: 100, minutes: 2,
+  brief: 'Comment une application Java se connecte au broker.',
+  questions: [
+    S('Quel protocole utilise le client Java pour parler à RabbitMQ ?', ['HTTP', 'AMQP 0-9-1', 'FTP', 'SMTP'], 1,
+      'AMQP 0-9-1 est le protocole de messagerie de RabbitMQ.', 'AMQP = Advanced Message Queuing Protocol.'),
+    S('Sur quel port arrivent les connexions AMQP par défaut ?', ['80', '5672', '15672', '3306'], 1,
+      '5672 est le port AMQP (5671 s’il est chiffré avec TLS).', 'Ce n’est pas le port de l’interface web.'),
+    S('À quoi sert le port 15672 ?', ['À envoyer les messages', 'À l’interface web d’administration (navigateur)', 'À la base de données', 'Il ne sert à rien'], 1,
+      'On ouvre http://localhost:15672 dans le navigateur pour voir les queues et les messages.', 'On l’ouvre dans un navigateur.'),
+    S('Quelle phrase est juste ?', ['On ouvre une nouvelle Connection pour chaque message', 'La Connection est une connexion TCP ; à l’intérieur, on ouvre des Channels légers', 'Un Channel peut exister sans Connection', 'Connection et Channel sont la même chose'], 1,
+      'Une Connection coûte cher ; les Channels sont légers et passent par la même Connection.', 'Lequel des deux est coûteux à ouvrir ?'),
+    S('Dans quel ordre ouvre-t-on la communication ?', ['createChannel → newConnection → ConnectionFactory', 'ConnectionFactory → newConnection → createChannel', 'newConnection → createChannel → ConnectionFactory', 'createChannel → ConnectionFactory → newConnection'], 1,
+      'On crée la fabrique, on ouvre la connexion, puis un channel dans cette connexion.', 'On ne peut pas utiliser un objet avant de l’avoir créé.')
+  ],
+  hints: ['5672 = AMQP ; 15672 = navigateur.', 'Fabrique → connexion → channel.'] }),
+
+part({ id: 'p03', num: '03', title: 'Exchange et routing', level: 2, mandatory: true, points: 100, minutes: 2,
+  brief: 'Comment un message trouve le chemin vers la bonne queue.',
+  questions: [
+    S('Le Producer publie son message vers…', ['Une queue directement', 'Un exchange', 'Le Consumer', 'Le port 15672'], 1,
+      'Le Producer publie toujours sur un exchange ; c’est l’exchange qui choisit les queues.', 'Qui fait le routage ?'),
+    S('Un binding, c’est…', ['Un message', 'Le lien entre un exchange et une queue, avec une binding key', 'Un type de Consumer', 'Un mot de passe'], 1,
+      'Le binding relie l’exchange à une queue, avec une clé (binding key).', 'Binding = lien.'),
+    S('La routing key est…', ['Une étiquette portée par le message, comparée aux binding keys', 'Le nom du broker', 'Le numéro de port', 'Le mot de passe de la queue'], 0,
+      'Le message arrive avec une routing key ; l’exchange la compare aux binding keys.', 'Elle voyage avec le message.'),
+    S('L’exchange par défaut a pour nom une chaîne vide "". Où envoie-t-il le message ?', ['Dans toutes les queues', 'Dans la queue dont le nom est égal à la routing key', 'Nulle part', 'Au Producer'], 1,
+      'Avec l’exchange par défaut, la routing key est simplement le nom de la queue.', 'Comparez la routing key et le nom de la queue.'),
+    S('Quel appel publie le message dans la queue payment.queue avec l’exchange par défaut ?', ['basicPublish("payment.queue", "", null, body)', 'basicPublish("", "payment.queue", null, body)', 'basicPublish(body, "payment.queue", null, "")', 'basicPublish("", "", null, "payment.queue")'], 1,
+      'Ordre : exchange (""), routing key ("payment.queue"), propriétés, corps.', 'basicPublish(exchange, routingKey, props, body).')
+  ],
+  hints: ['Producer → exchange → (binding) → queue → Consumer.', 'basicPublish(exchange, routingKey, props, body).'] }),
+
+part({ id: 'p04', num: '04', title: 'Les types d’exchanges', level: 2, mandatory: true, points: 100, minutes: 3,
+  brief: 'Direct, fanout, topic, headers : qui reçoit le message ?',
+  questions: [
+    S('Exchange direct : le message arrive dans la queue si…', ['La routing key est identique à la binding key', 'Toujours, dans toutes les queues', 'Les en-têtes correspondent', 'La queue est vide'], 0,
+      'Direct = correspondance exacte de la clé.', 'Direct = exactement la même clé.'),
+    S('Exchange fanout : que se passe-t-il ?', ['Une seule queue reçoit le message', 'Toutes les queues liées reçoivent une copie, la clé est ignorée', 'Le message est refusé', 'Seule la première queue reçoit'], 1,
+      'Fanout = diffusion à toutes les queues liées.', 'Fanout = diffuser.'),
+    S('Exchange topic, binding « order.* ». Quelle routing key est reçue ?', ['order.created', 'order.eu.created', 'payment.created', 'order'], 0,
+      '« * » remplace exactement un mot : order.created a deux mots, order + un mot.', '« * » = un seul mot après « order. ».'),
+    S('Exchange topic, binding « order.# ». La clé « order.eu.created » est-elle reçue ?', ['Oui, car # = zéro ou plusieurs mots', 'Non, car # = un seul mot', 'Non, topic ne lit pas les points', 'Seulement si la queue est durable'], 0,
+      '« # » accepte zéro, un ou plusieurs mots.', '# est plus large que *.'),
+    S('Exchange headers avec x-match = any. Le message est reçu si…', ['Tous les en-têtes correspondent', 'Au moins un en-tête correspond', 'La routing key correspond', 'Il n’a aucun en-tête'], 1,
+      'any = un seul suffit ; all = il faut tous les en-têtes.', 'any = n’importe lequel.')
+  ],
+  hints: ['direct = clé exacte ; fanout = tout le monde ; topic = motifs ; headers = en-têtes.', '* = un mot ; # = zéro ou plusieurs mots.'] }),
+
+part({ id: 'p05', num: '05', title: 'Queues et durabilité', level: 3, mandatory: true, points: 100, minutes: 2,
+  brief: 'Les paramètres d’une queue et comment ne pas perdre les messages.',
+  questions: [
+    S('Une queue, c’est…', ['Une file qui garde les messages jusqu’à ce qu’un Consumer les lise', 'Un programme Java', 'Un port réseau', 'Un exchange'], 0,
+      'La queue stocke les messages en attendant les Consumers.', 'Queue = file d’attente.'),
+    S('durable = true veut dire…', ['La queue survit au redémarrage du broker', 'La queue est plus rapide', 'La queue est réservée à un seul Consumer', 'La queue est supprimée après lecture'], 0,
+      'Une queue durable existe encore après un redémarrage du broker.', 'Durable = qui dure.'),
+    S('exclusive = true veut dire…', ['La queue est réservée à la connexion qui l’a créée', 'La queue est partagée par tout le monde', 'La queue est persistante', 'La queue accepte un seul message'], 0,
+      'Une queue exclusive appartient à une seule connexion et disparaît avec elle.', 'Exclusive = pour un seul.'),
+    S('autoDelete = true veut dire…', ['La queue est supprimée quand son dernier Consumer se désabonne', 'Les messages sont supprimés tout de suite', 'La queue se recrée toute seule', 'La queue n’accepte pas de Consumer'], 0,
+      'autoDelete supprime la queue quand plus aucun Consumer ne l’écoute.', 'Auto-suppression… quand ?'),
+    S('Pour qu’un message survive au redémarrage du broker, il faut…', ['Seulement une queue durable', 'Seulement un message persistant', 'Une queue durable ET un message persistant (PERSISTENT_TEXT_PLAIN)', 'Rien, RabbitMQ garde tout'], 2,
+      'La queue durable survit, et le message persistant est écrit sur disque. Il faut les deux (et un exchange durable).', 'La queue ET le message.')
+  ],
+  hints: ['queueDeclare(nom, durable, exclusive, autoDelete, arguments).', 'Durable = la queue ; persistant = le message.'] }),
+
+part({ id: 'p06', num: '06', title: 'ACK et NACK', level: 3, mandatory: true, points: 100, minutes: 2,
+  brief: 'Comment le Consumer confirme ou refuse un message.',
+  questions: [
+    S('Avec autoAck = true…', ['Le broker considère le message traité dès qu’il l’envoie', 'Le Consumer doit appeler basicAck', 'Le message n’est jamais supprimé', 'Le message est envoyé deux fois'], 0,
+      'En autoAck, le message est oublié par le broker dès la livraison : s’il y a une panne, il est perdu.', 'auto = automatique.'),
+    S('Avec autoAck = false, le Consumer plante avant d’envoyer l’ACK. Que devient le message ?', ['Il est perdu', 'Il revient dans la queue et sera relivré', 'Il part au Producer', 'Il est envoyé à toutes les queues'], 1,
+      'Sans ACK, le broker remet le message dans la queue : aucune commande perdue.', 'Le broker n’a pas reçu de confirmation.'),
+    S('basicAck(tag, false) sert à…', ['Confirmer que le message a été bien traité', 'Refuser le message', 'Publier un message', 'Créer une queue'], 0,
+      'ACK = acknowledgement = « c’est bon, traité ».', 'ACK = confirmation.'),
+    S('basicNack(tag, false, true) : le dernier argument true (requeue) veut dire…', ['Le message est supprimé', 'Le message est remis dans la queue', 'Le message est confirmé', 'Le Consumer s’arrête'], 1,
+      'requeue = true : le message refusé retourne dans la queue.', 'requeue = remettre en file.'),
+    S('basicReject(tag, false) fait quoi ?', ['Il confirme le message', 'Il refuse le message sans le remettre dans la queue', 'Il remet le message dans la queue', 'Il redémarre le broker'], 1,
+      'Reject avec requeue = false : le message ne revient pas (supprimé, ou envoyé en DLQ si elle est configurée).', 'false = pas de retour en file.')
+  ],
+  hints: ['autoAck = true : automatique ; false : manuel avec basicAck.', 'Le dernier booléen de basicNack/basicReject = requeue.'] }),
+
+part({ id: 'b1', num: 'B1', title: 'Bonus · Prefetch', level: 4, mandatory: false, bonus: true, points: 100, minutes: 2,
+  brief: 'Bonus : répartir le travail entre plusieurs Consumers.',
+  questions: [
+    S('Deux Consumers écoutent la même queue. Comment sont répartis les messages ?', ['Chacun reçoit une copie de tous les messages', 'Les messages sont partagés : chaque message va à un seul Consumer', 'Seul le premier Consumer reçoit', 'Les messages sont perdus'], 1,
+      'Sur une même queue, les Consumers se partagent les messages (round-robin).', 'Partager ≠ copier.'),
+    S('channel.basicQos(1) veut dire…', ['Un Consumer n’a qu’un message non acquitté à la fois', 'Le Consumer lit un seul message puis s’arrête', 'La queue garde un seul message', 'Le broker accepte un seul Producer'], 0,
+      'Le prefetch limite les messages en cours (non acquittés) par Consumer.', 'Qos = qualité de service : une limite.'),
+    S('Quel est l’intérêt de basicQos(1) ?', ['Le Consumer rapide reçoit plus de messages que le lent', 'Les messages vont plus vite sur le réseau', 'Les messages deviennent persistants', 'Il remplace basicAck'], 0,
+      'Le Consumer lent ne bloque plus de messages : le rapide prend la suite.', 'Pensez à un worker lent et un rapide.'),
+    S('Le prefetch fonctionne avec…', ['L’acquittement manuel (autoAck = false)', 'autoAck = true', 'L’exchange fanout seulement', 'Le port 15672'], 0,
+      'Sans ACK manuel, il n’y a pas de messages « non acquittés » à limiter.', 'Il compte les messages pas encore acquittés.')
+  ],
+  hints: ['Prefetch = nombre de messages non acquittés autorisés.', 'Il faut des ACK manuels pour que le prefetch serve.'] }),
+
+part({ id: 'b2', num: 'B2', title: 'Bonus · Publisher confirms', level: 4, mandatory: false, bonus: true, points: 100, minutes: 2,
+  brief: 'Bonus : comment le Producer sait que le broker a reçu le message.',
+  questions: [
+    S('Un publisher confirm, c’est…', ['Le broker qui confirme au Producer qu’il a bien pris le message', 'Le Consumer qui confirme au broker', 'Le Producer qui confirme au Consumer', 'Un mot de passe'], 0,
+      'Le confirm va du broker vers le Producer.', 'Qui confirme à qui ?'),
+    S('Quelle méthode active les confirmations sur le channel ?', ['confirmSelect()', 'basicAck()', 'basicQos()', 'queueBind()'], 0,
+      'channel.confirmSelect() met le channel en mode confirm.', 'Le nom contient « confirm ».'),
+    S('waitForConfirmsOrDie(5000) fait quoi ?', ['Attend la confirmation du broker, et lève une exception en cas de refus ou après 5 s', 'Supprime le message après 5 s', 'Redémarre le broker', 'Attend 5 s puis publie'], 0,
+      'Le Producer attend le « ok » du broker ; sinon, une exception est levée.', 'OrDie = sinon erreur.'),
+    S('Publisher confirm et ACK du Consumer, c’est pareil ?', ['Oui', 'Non : confirm = broker → Producer ; ACK = Consumer → broker', 'Non : les deux vont du Producer au Consumer', 'Oui, mais seulement avec fanout'], 1,
+      'Le confirm dit « le broker a pris le message », l’ACK dit « le Consumer l’a traité ».', 'Regardez le sens de chaque confirmation.')
+  ],
+  hints: ['confirmSelect → basicPublish → waitForConfirmsOrDie.', 'Confirm : broker → Producer. ACK : Consumer → broker.'] }),
+
+part({ id: 'b3', num: 'B3', title: 'Bonus · Retry et DLQ', level: 4, mandatory: false, bonus: true, points: 100, minutes: 2,
+  brief: 'Bonus : que faire des messages qui échouent.',
+  questions: [
+    S('Une DLQ (dead letter queue), c’est…', ['Une queue qui reçoit les messages en échec', 'Une queue supprimée', 'Le port de l’administration', 'Un type d’exchange'], 0,
+      'Les messages rejetés ou expirés y sont rangés pour être analysés.', 'Dead letter = lettre morte.'),
+    S('Quel argument de queue indique où envoyer un message rejeté ?', ['x-dead-letter-exchange', 'x-max-length', 'durable', 'autoDelete'], 0,
+      'x-dead-letter-exchange donne l’exchange qui reçoit les messages « morts ».', 'Cherchez « dead-letter » dans le nom.'),
+    S('x-message-ttl = 5000 veut dire…', ['Les messages vivent 5 secondes dans cette queue', 'La queue garde 5000 messages', 'Le port est 5000', 'Le Consumer attend 5000 messages'], 0,
+      'TTL = time to live, en millisecondes : 5000 ms = 5 s.', 'TTL = durée de vie.'),
+    S('Dans le retry du TP, après 3 nouvelles tentatives ratées, le message…', ['Est remis à l’infini dans la queue', 'Part dans la DLQ', 'Est renvoyé au Producer', 'Est copié dans toutes les queues'], 1,
+      'On réessaie un nombre limité de fois, puis on range le message en DLQ.', 'On ne réessaie pas à l’infini.')
+  ],
+  hints: ['DLX = exchange des messages morts ; DLQ = la queue où ils arrivent.', 'TTL en millisecondes.'] })
+];
+
+RL.CODE_EXERCISES = RL.EXERCISES;
+RL.EXERCISES = LIST;
+})();
 
 /* ==== project.js ==== */
 /* RabbitLab — deliverables: the Java project built from the student's validated choices,
@@ -3133,12 +3292,12 @@ const fmtT = (ms) => (ms / 1000).toFixed(1).replace('.', ',') + ' s';
 const MANDATORY = EX.filter(e => e.mandatory).map(e => e.id);
 const LEVELS = { 1: 'Découverte', 2: 'Compréhension', 3: 'Pratique', 4: 'Expert' };
 const LEVEL_FMT = { 1: 'questions', 2: 'questions et choix', 3: 'code à compléter', 4: 'code complet' };
-const pointsOf = (ex) => ex.id === 'p11' ? 300 : ({ 1: 50, 2: 100, 3: 150, 4: 200 })[ex.level] || 100;
+const pointsOf = (ex) => ex.points ? ex.points : ex.id === 'p11' ? 300 : ({ 1: 50, 2: 100, 3: 150, 4: 200 })[ex.level] || 100;
 function partScore(ex) { const st = stOf(ex); if (st.status !== 'done') return 0; return Math.round(pointsOf(ex) * Math.max(0.3, 1 - 0.1 * (st.fails || 0) - 0.15 * (st.hints || 0))); }
 function totalScore() { return EX.reduce((a, e) => a + partScore(e), 0); }
 const MAX_SCORE = EX.reduce((a, e) => a + pointsOf(e), 0);
 const levelTag = (ex) => `Niveau ${ex.level} · ${LEVELS[ex.level]}`;
-const STORE = 'rabbitlab-tp-v2';
+const STORE = 'rabbitlab-tp-v3';
 
 /* ================================================================ state */
 function initState(ex) {
@@ -3775,7 +3934,7 @@ function doTests() {
   save(); renderParts(); renderCrumb();
   renderPanel(); setPanel('results');
   if (ex.kind === 'quiz') { renderCenter(); const v = $('#view'); if (v) v.scrollTop = 0; window.scrollTo(0, 0); } else revealPanel();
-  if (ok && MANDATORY.every(id => S.ex[id].status === 'done') && ex.mandatory) toast('Parcours obligatoire terminé : le projet et le rapport sont disponibles dans « Livrables ».');
+  if (ok && MANDATORY.every(id => S.ex[id].status === 'done') && ex.mandatory) toast('Les 6 parties sont terminées ! Les questions bonus sont débloquées.');
 }
 
 /* ================================================================ bottom panel */
@@ -4122,7 +4281,7 @@ function welcome() {
   const ov = document.createElement('div'); ov.className = 'overlay';
   ov.innerHTML = `<div class="modal narrow" role="dialog" aria-label="Bienvenue"><header><h2>TP RabbitMQ : système distribué de gestion des commandes</h2></header><div class="body">
     <p>Vous allez construire, pas à pas, le système de commandes d'une boutique : un <b>Order Producer</b>, un broker RabbitMQ et trois services consommateurs (<b>Payment</b>, <b>Inventory</b>, <b>Notification</b>).</p>
-    <p>12 parties, de plus en plus difficiles : d’abord des questions, puis du code à lire, à compléter et enfin à écrire. Chaque partie réussie débloque la suivante.</p><p>Chaque partie rapporte des points ; les tests échoués et les indices en retirent. À égalité, le plus rapide l'emporte. <b>1<sup>re</sup> place : 1 mois de ChatGPT Plus</b> ; 2<sup>e</sup> et 3<sup>e</sup> places : coupon −50 %.</p>
+    <p>6 parties de questions, une par thème du cours, puis 3 parties bonus pour gagner plus de points. Chaque partie réussie débloque la suivante.</p><p>Chaque partie rapporte des points ; les tests échoués et les indices en retirent. À égalité, le plus rapide l'emporte. <b>1<sup>re</sup> place : 1 mois de ChatGPT Plus</b> ; 2<sup>e</sup> et 3<sup>e</sup> places : coupon −25 %.</p>
     <p class="note">L'exécution est simulée dans le navigateur : aucun broker réel, aucune connexion réseau. À la fin, vous obtenez un projet Java à tester sur un vrai RabbitMQ.</p>
     ${ONLINE ? '<p class="note">Version en ligne : votre nom et votre progression (parties, tests, indices) sont transmis à l\'enseignant pour le suivi de l\'atelier.</p>' : ''}
     <label class="f" for="w-name">Nom et prénom (obligatoire, apparaît dans le rapport)</label><input class="f" id="w-name" autocomplete="name" placeholder="ex. : Amina El Idrissi">
@@ -4156,7 +4315,7 @@ const RES = {
   all: ['Tous les tutoriels RabbitMQ', 'https://www.rabbitmq.com/tutorials']
 };
 /* Videos: put a file name (in the same folder as this HTML file) or a URL in `src` to show a real video. */
-const LESSONS = {
+const OLD_LESSONS = {
   p01: { blurb: 'Ouvrir une connexion au broker et un channel.', icon: 'plug', color: '#e8f0ff',
     lesson: ["Une application ne parle pas directement à une autre : elle parle au broker RabbitMQ, avec le protocole AMQP 0-9-1, sur le port 5672.",
       "La Connection est une connexion TCP longue durée vers le broker. L'ouvrir coûte cher : on en ouvre une par application.",
@@ -4232,6 +4391,25 @@ const LESSONS = {
     example: '// Aucun nouveau code : relisez, exécutez, observez, corrigez.',
     res: ['reliability', 'confirms'] }
 };
+const LESSONS = {
+  p01: { blurb: 'Producer, broker, Consumer : qui fait quoi.', icon: 'route', color: '#efe9ff',
+    lesson: ["Dans une application distribuée, les services ne s'appellent pas directement : ils s'échangent des messages par l'intermédiaire d'un broker, RabbitMQ.",
+      "Le Producer envoie (publie) un message. Le broker le reçoit, le range dans une ou plusieurs queues. Le Consumer lit les messages de sa queue et les traite.",
+      "La communication est asynchrone : le message attend dans la queue, donc le Producer n'a pas besoin que le Consumer soit disponible au même moment."],
+    points: ['Producer : envoie les messages.', 'Broker (RabbitMQ) : reçoit, stocke et distribue.', 'Consumer : lit et traite les messages.', 'Un message peut être copié dans plusieurs queues.'],
+    example: 'Order Service (Producer)  →  RabbitMQ  →  Payment Service (Consumer)\n                                  →  Inventory Service (Consumer)', res: ['t1', 'all'] },
+  p02: OLD_LESSONS.p01,
+  p03: { blurb: 'Comment un message trouve la bonne queue.', icon: 'send', color: '#e9f8ef',
+    lesson: ["Le Producer publie toujours sur un exchange, jamais directement dans une queue.",
+      "Un binding relie un exchange à une queue avec une binding key. Le message porte une routing key : l'exchange compare la routing key aux binding keys pour choisir les queues.",
+      "Il existe un exchange par défaut, dont le nom est la chaîne vide \"\" : il envoie le message dans la queue dont le nom est égal à la routing key."],
+    points: ['basicPublish(exchange, routingKey, propriétés, corps)', 'queueBind(queue, exchange, bindingKey)', 'Exchange par défaut : "" ; routing key = nom de la queue.'],
+    example: 'channel.basicPublish("", "payment.queue", null, body);\nchannel.queueBind("payment.queue", "orders.exchange", "order.created");', res: ['t3', 't4'] },
+  p04: Object.assign({}, OLD_LESSONS.p05b, { points: OLD_LESSONS.p05.points }),
+  p05: Object.assign({}, OLD_LESSONS.p02, { points: OLD_LESSONS.p02.points.concat(['Message persistant : MessageProperties.PERSISTENT_TEXT_PLAIN.', 'Pour ne rien perdre au redémarrage : exchange durable + queue durable + message persistant.']) }),
+  p06: OLD_LESSONS.p06,
+  b1: OLD_LESSONS.p08, b2: OLD_LESSONS.p09, b3: OLD_LESSONS.p10
+};
 const ICON_PATHS = {
   plug: '<path d="M18 8v8M30 8v8M14 16h20v6a10 10 0 0 1-20 0zM24 32v8" />',
   queue: '<rect x="8" y="17" width="32" height="14" rx="3"/><path d="M15 17v14M22 17v14M29 17v14"/>',
@@ -4260,7 +4438,7 @@ const TROPHIES = [
   { id: 'intermediate', name: 'Intermédiaire', metal: '#8d99ab', light: '#e7ebf1', criteria: 'Terminer le niveau 3 (parties 06 à 09).',
     ok: () => EX.filter(e => e.level <= 3).every(e => stOf(e).status === 'done') },
   { id: 'pro', name: 'Pro', metal: '#d9a514', light: '#fbefc4', criteria: 'Réussir l’incident final (partie 11) du premier coup, sans indice.',
-    ok: () => { const st = S.ex.p11; return st && st.status === 'done' && st.attempts === 1 && !st.hints && EX.every(e => stOf(e).status === 'done'); } }
+    ok: () => { const st = S.ex.p11; return !!st && st.status === 'done' && st.attempts === 1 && !st.hints && EX.every(e => stOf(e).status === 'done'); } }
 ];
 const trophySVG = (t, on) => `<svg viewBox="0 0 120 110" class="tsvg" aria-hidden="true"><g fill="${on ? t.light : '#f1f2f5'}" stroke="${on ? t.metal : '#d7dae0'}" stroke-width="3" stroke-linejoin="round">
   <path d="M38 18h44v22c0 14-10 24-22 24S38 54 38 40z"/><path d="M38 24H24c0 14 6 22 16 24M82 24h14c0 14-6 22-16 24" fill="none"/><path d="M54 64h12v14H54z"/><rect x="40" y="78" width="40" height="10" rx="3"/><rect x="34" y="88" width="52" height="10" rx="3"/></g>
@@ -4307,7 +4485,7 @@ function toggleHelp() {
 }
 const LV_COLOR = ['', '#7c4dff', '#ff8a00', '#1e88e5', '#e0a800'];
 function pathSVG(vertical) {
-  const nodes = EX.map((e, i) => ({ e, i })).concat([{ final: true, i: EX.length }]);
+  const nodes = EX.map((e, i) => ({ e, i }));
   const N = nodes.length;
   let W, H, pts;
   if (vertical) {
@@ -4325,7 +4503,7 @@ function pathSVG(vertical) {
     const on = i - 1 <= doneIdx && i <= doneIdx + 1, lv = nodes[i].final ? 4 : nodes[i].e.level;
     lines += `<path d="${seg(pts[i - 1], pts[i])}" fill="none" stroke="${on ? LV_COLOR[lv] : '#d9dce3'}" stroke-width="${on ? 7 : 5}" stroke-linecap="round"${on ? '' : ' stroke-dasharray="2 11"'}/>`;
   }
-  const wrap = (t, max) => { const w = t.split(' '), out = ['']; for (const x of w) { if ((out[out.length - 1] + ' ' + x).trim().length > max && out[out.length - 1]) out.push(x); else out[out.length - 1] = (out[out.length - 1] + ' ' + x).trim(); } return out.slice(0, 2); };
+  const wrap = (t, max) => { const w = t.split(' '), out = ['']; for (const x of w) { if ((out[out.length - 1] + ' ' + x).trim().length > max && out[out.length - 1]) out.push(x); else out[out.length - 1] = (out[out.length - 1] + ' ' + x).trim(); } return out.slice(0, 3); };
   nodes.forEach((nd, i) => {
     const [x, y] = pts[i];
     if (nd.final) {
@@ -4339,14 +4517,15 @@ function pathSVG(vertical) {
     const fill = s === 'completed' ? col : s === 'locked' ? '#eef0f4' : '#fff', stroke = s === 'locked' ? '#c3c8d2' : col;
     const inner = s === 'completed' ? `<path d="M${x - 9} ${y + 1} l6 6 l12 -13" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>`
       : s === 'locked' ? `<g fill="none" stroke="#9aa1ad" stroke-width="2.6"><rect x="${x - 8}" y="${y - 2}" width="16" height="12" rx="2" fill="#9aa1ad"/><path d="M${x - 5} ${y - 2} v-4 a5 5 0 0 1 10 0 v4"/></g>`
-      : `<text x="${x}" y="${y + 6}" text-anchor="middle" font-size="17" font-weight="800" fill="${col}">${e.num}</text>`;
-    const lab = wrap(e.title, vertical ? 30 : 15);
-    const vl = wrap(e.num + ' · ' + e.title, 24);
+      : `<text x="${x}" y="${y + 6}" text-anchor="middle" font-size="${e.bonus ? 15 : 17}" font-weight="800" fill="${col}">${e.bonus ? '★' : e.num}</text>`;
+    const ttl = e.bonus ? 'Bonus : ' + e.title.replace('Bonus · ', '') : e.title;
+    const lab = wrap(ttl, vertical ? 30 : 15);
+    const vl = wrap((e.bonus ? '★ ' : e.num + ' · ') + e.title.replace('Bonus · ', 'Bonus : '), 24);
     const label = vertical ? vl.map((l, k) => `<text class="pl${s === 'locked' ? ' dim' : ''}" x="${x + 44}" y="${y + 5 + (k - (vl.length - 1) / 2) * 18}">${esc(l)}</text>`).join('')
       : lab.map((l, k) => `<text class="pl${s === 'locked' ? ' dim' : ''}" x="${x}" y="${y + 50 + k * 18}" text-anchor="middle">${esc(l)}</text>`).join('');
     dots += `<a href="#/ex/${e.id}" class="rl-node${s === 'locked' ? ' locked' : ''}"><title>Partie ${e.num} · ${esc(e.title)} — ${STATUS_FR[s]}</title>${cur ? `<circle class="pulse" cx="${x}" cy="${y}" r="30" fill="none" stroke="${col}" stroke-width="3"/>` : ''}<circle cx="${x}" cy="${y}" r="${cur ? 26 : 22}" fill="${fill}" stroke="${stroke}" stroke-width="${cur ? 5 : 4}"/>${inner}${label}</a>`;
   });
-  return `<svg viewBox="0 0 ${W} ${H}" class="rl-pathsvg${vertical ? ' v' : ''}" role="img" aria-label="Parcours des 12 parties">${lines}${dots}</svg>`;
+  return `<svg viewBox="0 0 ${W} ${H}" class="rl-pathsvg${vertical ? ' v' : ''}" role="img" aria-label="Parcours de l’atelier">${lines}${dots}</svg>`;
 }
 let rankT = 0, rankData = null, homeVertical = null;
 window.addEventListener('resize', () => { if (homeVertical !== null && $('#page-home') && (innerWidth < 760) !== homeVertical) route(); });
@@ -4380,14 +4559,14 @@ function renderTrack(tab) {
         <div class="rl-jhead"><h1>Vous avez fait <em>${String(pct).replace('.', ',')} %</em> du parcours. <span>${pct === 100 ? 'Parcours terminé ! 🏆' : pct ? 'Continuez comme ça ! 🚀' : 'C’est parti ! 🚀'}</span></h1>
           <div class="rl-pbar"><i style="width:${pct}%"></i></div></div>
         <div class="rl-path">${pathSVG(vertical)}</div>
-        <div class="rl-legend"><span><i class="d done"></i>Terminée</span><span><i class="d cur"></i>À faire</span><span><i class="d lock"></i>Verrouillée</span><span class="sep">Chaque partie réussie débloque la suivante.</span></div>
+        <div class="rl-legend"><span><i class="d done"></i>Terminée</span><span><i class="d cur"></i>À faire</span><span><i class="d lock"></i>Verrouillée</span><span><b style="color:#e0a800">★</b> Bonus</span><span class="sep">6 parties, puis 3 bonus. Chaque partie réussie débloque la suivante.</span></div>
       </section>
       <aside class="rl-side">
-        <section class="rl-card rl-next">${next ? `<h3>${statusOf(next) === 'in_progress' ? 'Reprendre' : 'Prochaine partie'}</h3><a class="rl-nextlink" href="#/ex/${next.id}"><span class="n" style="background:${LV_COLOR[next.level]}">${next.num}</span><span><b>${esc(next.title)}</b><small>${pointsOf(next)} points · ≈ ${next.minutes} min</small></span><span class="go">→</span></a>` : '<h3>Parcours terminé</h3><button type="button" class="rl-btn" data-deliv>Télécharger le projet final</button>'}</section>
+        <section class="rl-card rl-next">${next ? `<h3>${statusOf(next) === 'in_progress' ? 'Reprendre' : 'Prochaine partie'}</h3><a class="rl-nextlink" href="#/ex/${next.id}"><span class="n" style="background:${LV_COLOR[next.level]}">${next.num}</span><span><b>${esc(next.title)}</b><small>${pointsOf(next)} points · ≈ ${next.minutes} min</small></span><span class="go">→</span></a>` : '<h3>Parcours terminé 🏆</h3><p class="rl-muted">Bravo ! Toutes les parties et tous les bonus sont réussis. Regardez votre place dans le classement.</p>'}</section>
         <section class="rl-card"><h3>Classement <span class="live">${ONLINE ? '● en direct' : ''}</span></h3><div id="rank-body">${rankHTML()}</div></section>
         <section class="rl-card rl-prize"><h3>Récompenses</h3>
           <div class="pz p1"><span class="ic">🥇</span><span><b>1<sup>re</sup> place</b><small>1 mois de ChatGPT Plus</small></span></div>
-          <div class="pz"><span class="ic">🥈🥉</span><span><b>2<sup>e</sup> et 3<sup>e</sup> places</b><small>Coupon −50 % sur ChatGPT Plus</small></span></div>
+          <div class="pz"><span class="ic">🥈🥉</span><span><b>2<sup>e</sup> et 3<sup>e</sup> places</b><small>Coupon −25 % sur ChatGPT Plus</small></span></div>
           <p class="rl-muted">Votre score : <b>${totalScore()}</b> / ${MAX_SCORE}. Chaque test échoué et chaque indice retirent des points.</p></section>
       </aside></div>`;
   } else {
@@ -4429,7 +4608,7 @@ function renderExPage(ex) {
   const idx = EX.indexOf(ex), prev = EX[idx - 1], next = EX[idx + 1];
   const action = s === 'completed'
     ? `<div class="action-box completed"><div class="action-box-content"><h3>Exercice résolu</h3><p class="mb-12">${st.attempts || 0} lancement${(st.attempts || 0) > 1 ? 's' : ''} des tests, ${st.fails || 0} en échec, ${st.hints || 0} indice${(st.hints || 0) > 1 ? 's' : ''}. Le code de cette partie est intégré au projet.</p><div class="flex gap-12 flex-wrap"><a class="btn-secondary btn-m" href="#/edit/${ex.id}">Rouvrir l'éditeur</a>${next ? `<a class="btn-primary btn-m" href="#/ex/${next.id}">Partie ${next.num} →</a>` : ''}</div></div></div>`
-    : `<div class="action-box"><div class="action-box-content"><h3>${s === 'in_progress' ? 'Exercice en cours' : 'Prêt à commencer ?'}</h3><p class="mb-12">${s === 'in_progress' ? `Reprenez là où vous vous êtes arrêté.${st.attempts ? ` ${st.attempts} lancement${st.attempts > 1 ? 's' : ''} des tests jusqu'ici.` : ''}` : 'Lisez le cours ci-contre, puis ouvrez l\'éditeur. Le code s\'exécute dans un broker simulé dans le navigateur.'}</p><a class="btn-primary btn-m" href="#/edit/${ex.id}">${s === 'in_progress' ? 'Continuer dans l\'éditeur' : 'Commencer dans l\'éditeur'}</a></div></div>`;
+    : `<div class="action-box"><div class="action-box-content"><h3>${s === 'in_progress' ? 'Exercice en cours' : 'Prêt à commencer ?'}</h3><p class="mb-12">${s === 'in_progress' ? `Reprenez là où vous vous êtes arrêté.${st.attempts ? ` ${st.attempts} lancement${st.attempts > 1 ? 's' : ''} des tests jusqu'ici.` : ''}` : 'Lisez le cours ci-contre, puis répondez aux questions.'}</p><a class="btn-primary btn-m" href="#/edit/${ex.id}">${s === 'in_progress' ? 'Continuer les questions' : 'Répondre aux questions'}</a></div></div>`;
 
   $('#site').innerHTML = siteHeader('overview') + `<div id="page-exercise-show">
     <header class="c-exercise-header"><div class="c-track-breadcrumbs"><div class="lg-container container">
@@ -4440,7 +4619,7 @@ function renderExPage(ex) {
         <div class="flex-grow flex flex-col md:flex-row"><div class="info"><h1>${esc(ex.title)} ${s === 'completed' ? img(IC.check, '', 'Exercice terminé') : ''}</h1>
           <div class="tags mb-16 lg:mb-0"><div class="c-exercise-status-tag ${TAG_CLASS[s]}">${STATUS_FR[s]}</div><div class="c-exercise-type-tag --tutorial">Partie ${ex.num} · ${pointsOf(ex)} pts · ≈ ${ex.minutes} min</div></div></div></div></div></div>
       <div class="lg-container navbar"><div class="tabs"><a class="c-tab selected" href="#/ex/${ex.id}">${img(IC.overview)}<span data-text="Aperçu">Aperçu</span></a></div>
-        <div class="c-combo-button"><a class="--primary-segment" href="#/edit/${ex.id}">Ouvrir dans l'éditeur</a></div></div>
+        <div class="c-combo-button"><a class="--primary-segment" href="#/edit/${ex.id}">Répondre aux questions</a></div></div>
     </header>
     <div class="lg-container flex flex-col lg:flex-row">
       <div class="flex-shrink-0 mb-32 lg:mb-0 lg:w-[40%]">
@@ -4520,7 +4699,7 @@ function summary() {
   return { sid: S.sid, name: S.name || '', started: S.started || 0, now: Date.now(), current: S.current, page: location.hash || '#/',
     mandatoryDone: MANDATORY.filter(id => S.ex[id].status === 'done').length, mandatoryTotal: MANDATORY.length,
     extDone: EX.filter(e => !e.mandatory && S.ex[e.id].status === 'done').length, extTotal: EX.filter(e => !e.mandatory).length,
-    errors: errorsTotal(), score: totalScore(), help: S.help || null, trophies: TROPHIES.filter(t => t.ok()).map(t => t.name), visible: document.visibilityState === 'visible',
+    errors: errorsTotal(), score: totalScore(), help: S.help || null, trophies: [], visible: document.visibilityState === 'visible',
     parts, activity: (S.activity || []).slice(-150) };
 }
 function sync() {

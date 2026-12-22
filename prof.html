@@ -104,15 +104,15 @@ tr:hover td { background: #faf9ff; cursor: pointer; }
 'use strict';
 // [id, numéro, titre, niveau, points] : même barème que l'atelier
 const PARTS = [
-  ['p01', '01', 'Connexion', 1, 50], ['p02', '02', 'Création des queues', 1, 50], ['p03', '03', "Publication d'un message", 2, 100], ['p04', '04', 'Consommation', 2, 100],
-  ['p05', '05', 'Exchanges et bindings', 2, 100], ['p05b', '05+', "Types d'exchanges", 2, 100], ['p06', '06', 'ACK et NACK', 3, 150], ['p07', '07', 'Durabilité et persistance', 3, 150],
-  ['p08', '08', 'Work queues et prefetch', 3, 150], ['p09', '09', 'Publisher confirms', 3, 150], ['p10', '10', 'Retry, DLX et DLQ', 4, 200], ['p11', '11', 'Incident final', 4, 300]];
+  ['p01', '01', 'Architecture', 1, 100], ['p02', '02', 'Connection et Channel', 1, 100], ['p03', '03', 'Exchange et routing', 2, 100],
+  ['p04', '04', 'Types d’exchanges', 2, 100], ['p05', '05', 'Queues et durabilité', 3, 100], ['p06', '06', 'ACK et NACK', 3, 100],
+  ['b1', 'B1', 'Bonus · Prefetch', 4, 100], ['b2', 'B2', 'Bonus · Publisher confirms', 4, 100], ['b3', 'B3', 'Bonus · Retry et DLQ', 4, 100]];
 const LEVELS = { 1: 'Découverte', 2: 'Compréhension', 3: 'Pratique', 4: 'Expert' };
 const MAX = PARTS.reduce((a, p) => a + p[4], 0);
 function score(s) { let t = 0; for (const [id, , , , pts] of PARTS) { const p = (s.parts || {})[id]; if (p && p.s === 'done') t += Math.round(pts * Math.max(0.3, 1 - 0.1 * (p.f || 0) - 0.15 * (p.h || 0))); } return t; }
 function lastDone(s) { let m = 0; for (const k in s.parts || {}) m = Math.max(m, s.parts[k].d || 0); return m; }
 function elapsed(s) { const d = lastDone(s); return d && s.started ? d - s.started : Infinity; }
-function isPro(s) { const p = (s.parts || {}).p11; return !!(p && p.s === 'done' && p.a === 1 && !p.h); }
+function isPro(s) { return ['b1', 'b2', 'b3'].every(id => s.parts && s.parts[id] && s.parts[id].s === 'done'); }
 function ranked() { return data.slice().sort((a, b) => score(b) - score(a) || elapsed(a) - elapsed(b) || String(a.name).localeCompare(String(b.name))); }
 const PN = Object.fromEntries(PARTS.map(p => [p[0], p]));
 const $ = (s, r = document) => r.querySelector(s);
@@ -186,7 +186,7 @@ function render() {
   const avg = n ? Math.round(100 * data.reduce((a, s) => a + (s.mandatoryTotal ? s.mandatoryDone / s.mandatoryTotal : 0), 0) / n) : 0;
   const T = data.reduce((a, s) => { const t = totals(s); a.a += t.a; a.h += t.h; return a; }, { a: 0, h: 0 });
   const strug = data.filter(s => struggling(s) && state(s) !== 'off').length;
-  $('#kpis').innerHTML = [[n, 'étudiants'], [on, 'en ligne maintenant'], [fin, 'parcours terminé (12/12)'], [data.filter(isPro).length, 'trophée Pro (incident final du premier coup)'], [T.a, 'lancements de tests'], [strug, 'en difficulté (≥ 3 échecs sur la partie en cours)']]
+  $('#kpis').innerHTML = [[n, 'étudiants'], [on, 'en ligne maintenant'], [fin, 'tout terminé (9/9)'], [data.filter(isPro).length, 'bonus terminés (B1 à B3)'], [T.a, 'lancements de tests'], [strug, 'en difficulté (≥ 3 échecs sur la partie en cours)']]
     .map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join('');
   const helpers = data.filter(s => s.help && state(s) !== 'off').sort((a, b) => a.help.t - b.help.t);
   document.title = (helpers.length ? `(${helpers.length}) ✋ ` : '') + 'Suivi de l\'atelier RabbitLab';
@@ -197,7 +197,7 @@ function render() {
     const prog = data.filter(s => s.parts && s.parts[id] && s.parts[id].s === 'progress').length;
     const here = data.filter(s => s.current === id && state(s) !== 'off').length;
     const W = x => n ? (100 * x / n).toFixed(1) : 0;
-    return `<div class="row"><div><b>${num}</b> ${esc(title)} <span class="tag prim">N${m}</span></div>
+    return `<div class="row"><div><b>${num}</b> ${esc(title)}</div>
       <div class="bar" title="${done} validée(s), ${prog} commencée(s)"><i style="width:${W(done)}%;background:var(--ok)"></i><i style="width:${W(prog)}%;background:#9ec2ef"></i></div>
       <div class="n">${done}/${n}${here ? ` · <b style="color:var(--prim)">${here}</b>` : ''}</div></div>`;
   }).join('');
@@ -209,7 +209,7 @@ function render() {
   // podium
   const R = ranked(); const rankOf = new Map(R.map((s, i) => [s.sid, i + 1]));
   const medal = ['🥇', '🥈', '🥉'];
-  $('#podium').innerHTML = R.length ? `<div class="podium">${R.slice(0, 3).map((s, i) => `<div class="pod p${i + 1}" data-sid="${esc(s.sid)}"><div class="m">${medal[i]}</div><b>${esc(s.name || 'Sans nom')}</b><div class="sc">${score(s)} <span>/ ${MAX} pts</span></div><div class="w">${finished(s) ? 'terminé en ' + dur(elapsed(s)) : `${PARTS.filter(([id]) => s.parts && s.parts[id] && s.parts[id].s === 'done').length}/12 parties`}${isPro(s) ? ' · <span class="tag prim">Pro</span>' : ''}</div></div>`).join('')}</div>` : '<p style="color:var(--muted)">Pas encore de classement.</p>';
+  $('#podium').innerHTML = R.length ? `<div class="podium">${R.slice(0, 3).map((s, i) => `<div class="pod p${i + 1}" data-sid="${esc(s.sid)}"><div class="m">${medal[i]}</div><b>${esc(s.name || 'Sans nom')}</b><div class="sc">${score(s)} <span>/ ${MAX} pts</span></div><div class="w">${finished(s) ? 'terminé en ' + dur(elapsed(s)) : `${PARTS.filter(([id]) => s.parts && s.parts[id] && s.parts[id].s === 'done').length}/9 parties`}${isPro(s) ? ' · <span class="tag prim">Pro</span>' : ''}</div></div>`).join('')}</div>` : '<p style="color:var(--muted)">Pas encore de classement.</p>';
   for (const el of document.querySelectorAll('.helpme[data-sid]')) el.onclick = () => openDrawer(el.dataset.sid);
   for (const el of document.querySelectorAll('.pod[data-sid]')) el.onclick = () => openDrawer(el.dataset.sid);
   // chips
@@ -218,7 +218,7 @@ function render() {
     .map(([k, l]) => `<button class="chip ${filter === k ? 'on' : ''}" data-f="${k}">${l} (${counts[k]})</button>`).join('');
   for (const c of document.querySelectorAll('[data-f]')) c.onclick = () => { filter = c.dataset.f; render(); };
   // table
-  const cols = [['rank', 'Rang'], ['name', 'Étudiant'], ['score', 'Score'], ['current', 'Partie en cours'], ['mand', 'Parties'], ['a', 'Tests lancés'], ['f', 'Échecs'], ['h', 'Indices'], ['trophy', 'Trophée'], ['dur', 'Durée'], ['last', 'Dernière action']];
+  const cols = [['rank', 'Rang'], ['name', 'Étudiant'], ['score', 'Score'], ['current', 'Partie en cours'], ['mand', 'Parties'], ['a', 'Tests lancés'], ['f', 'Échecs'], ['h', 'Indices'], ['dur', 'Durée'], ['last', 'Dernière action']];
   $('#th').innerHTML = cols.map(([k, l]) => `<th data-k="${k}" class="${sortK === k ? 'sorted' + (sortAsc ? ' asc' : '') : ''}">${l}</th>`).join('');
   for (const th of document.querySelectorAll('th[data-k]')) th.onclick = () => { if (sortK === th.dataset.k) sortAsc = !sortAsc; else { sortK = th.dataset.k; sortAsc = ['name', 'rank', 'score'].includes(th.dataset.k); } render(); };
   let rows = data.filter(s => (!q || (s.name || '').toLowerCase().includes(q)) && (filter === 'all' || (filter === 'on' && state(s) === 'on') || (filter === 'strug' && struggling(s)) || (filter === 'fin' && finished(s)) || (filter === 'off' && state(s) === 'off')));
@@ -230,9 +230,9 @@ function render() {
     const tro = s.trophies.length ? `<span class="tag ${s.trophies.includes('Pro') ? 'prim' : 'ok'}">${esc(s.trophies[s.trophies.length - 1])}</span>` : '<span class="w" style="color:var(--muted)">—</span>';
     return `<tr data-sid="${esc(s.sid)}"${s.help ? ' class="needhelp"' : ''}><td class="num"><b>${rankOf.get(s.sid)}</b></td><td><span class="name"><span class="dot ${st}" title="${stLabel(st)}"></span>${esc(s.name || 'Sans nom')}${s.help ? ' <span class="tag bad">✋ aide</span>' : ''}</span></td>
       <td class="num"><b>${score(s)}</b></td><td>${curTag}</td>
-      <td><span class="pbar"><i style="width:${100 * PARTS.filter(([id]) => s.parts && s.parts[id] && s.parts[id].s === 'done').length / PARTS.length}%"></i></span>${PARTS.filter(([id]) => s.parts && s.parts[id] && s.parts[id].s === 'done').length}/12</td><td class="num">${t.a}</td><td class="num">${t.f}</td><td class="num">${t.h}</td><td>${tro}</td>
+      <td><span class="pbar"><i style="width:${100 * PARTS.filter(([id]) => s.parts && s.parts[id] && s.parts[id].s === 'done').length / PARTS.length}%"></i></span>${PARTS.filter(([id]) => s.parts && s.parts[id] && s.parts[id].s === 'done').length}/9</td><td class="num">${t.a}</td><td class="num">${t.f}</td><td class="num">${t.h}</td>
       <td class="num">${dur(s.seen - s.started)}</td><td class="last" title="${esc(actText(la))}">${esc(actText(la))} · ${ago(la ? la.t : s.seen)}</td></tr>`;
-  }).join('') || `<tr><td colspan="11" class="empty">Aucun étudiant ne correspond.</td></tr>`;
+  }).join('') || `<tr><td colspan="10" class="empty">Aucun étudiant ne correspond.</td></tr>`;
   for (const tr of document.querySelectorAll('tr[data-sid]')) tr.onclick = () => openDrawer(tr.dataset.sid);
   if (openSid) openDrawer(openSid, true);
 }

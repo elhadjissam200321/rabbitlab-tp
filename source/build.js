@@ -42,7 +42,7 @@ function scope(css, prefix) {
 const mine = scope(src('style.css'), ':where(.rl,.overlay,.toast)') + '\n' + src('xm.css');
 const css = xcss + '\n/* ==== RabbitLab ==== */\n' + mine;
 
-const js = ['sim.js', 'exercises.js', 'project.js', 'ui.js'].map(f => `/* ==== ${f} ==== */\n` + src(f)).join('\n').replace(/<\/script/gi, '<\\/script');
+const js = ['sim.js', 'exercises.js', 'quiz_parcours.js', 'project.js', 'ui.js'].map(f => `/* ==== ${f} ==== */\n` + src(f)).join('\n').replace(/<\/script/gi, '<\\/script');
 let html = src('index.html');
 
 html = html.split('/*STYLE*/').join(css.replace(/<\/style/gi, '<\\/style')).split('/*SCRIPTS*/').join(js);
