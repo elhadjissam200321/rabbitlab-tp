@@ -1293,18 +1293,18 @@ function renderTrack(tab) {
   } else {
     main = `<section class="about-section pb-48 md:pb-64"><div class="lg-container"><div class="inner flex-col md:flex-row">
       <div class="info mb-32 md:mb-0"><div class="c-textual-content --large"><h2>À propos de RabbitMQ</h2>
-        <div class="c-react-component c-react-wrapper-common-expander"><div class="c-expander compressed" id="expander"><div class="content">
+        <div class="c-react-component c-react-wrapper-common-expander"><div class="c-expander" id="expander"><div class="content">
           <p><a href="https://www.rabbitmq.com/" target="_blank" rel="noreferrer">RabbitMQ</a> est un broker de messages open source : un intermédiaire qui reçoit des messages d'applications productrices, les stocke dans des files et les distribue à des applications consommatrices. Il implémente notamment le protocole AMQP 0-9-1.</p>
           <p>Il sert à faire communiquer des services de manière asynchrone : le Producer dépose un message et continue son travail, sans attendre que le Consumer soit disponible. Les services sont ainsi découplés : on peut en arrêter, en redémarrer ou en ajouter sans casser les autres.</p>
           <p>Le modèle AMQP repose sur quelques objets : l'exchange reçoit les messages, les bindings et les routing keys décident dans quelles queues les copier, et les consumers lisent les queues. La fiabilité vient des acquittements (ACK/NACK), de la durabilité des files, de la persistance des messages et des publisher confirms.</p>
           <p>Cas d'usage typiques : traitement de commandes, envoi d'e-mails et de notifications, répartition de tâches longues entre plusieurs workers, intégration de microservices, absorption des pics de charge.</p>
           <p>Dans ce TP, vous utilisez le client Java officiel <code>com.rabbitmq:amqp-client</code> dans un broker simulé dans le navigateur. Le projet généré à la fin fonctionne avec un vrai RabbitMQ.</p>
-        </div><button type="button" id="expand-btn">Lire la suite sur RabbitMQ</button></div></div></div></div>
+        </div></div></div></div></div>
       <pre class="rl"><code>${['ConnectionFactory factory = new ConnectionFactory();', 'factory.setHost("localhost");', '', 'try (Connection c = factory.newConnection();', '     Channel ch = c.createChannel()) {', '    ch.queueDeclare("hello", false, false, false, null);', '    ch.basicPublish("", "hello", null,', '        "Hello, RabbitMQ!".getBytes(StandardCharsets.UTF_8));', '}'].map(hl).join('\n')}</code></pre>
     </div></div></section>
     <section class="exercises-section"><div class="lg-container"><div class="inner"><div class="info">
-      <h2><em class="c-underline">${EX.length} exercices pratiques</em> sur RabbitMQ. De la connexion au retry avec DLQ.</h2><hr class="c-divider">
-      <p>Progressez avec des exercices qui testent votre compréhension des concepts dans un broker simulé.</p>
+      <h2><em class="c-underline">${EX.length} parties de questions</em> sur RabbitMQ. De l’architecture au retry avec DLQ.</h2><hr class="c-divider">
+      <p>Progressez avec des questions courtes sur chaque notion du cours, puis gagnez des points avec les bonus.</p>
       <div class="exercises">${EX.slice(0, 3).map(e => `<a class="exercise" href="#/ex/${e.id}"><img alt="" class="c-icon c-exercise-icon" src="${exIconURI(e)}"><div class="exercise-info"><h3>${esc(e.title)}</h3><p>${esc((LESSONS[e.id] || {}).blurb || '')}</p></div>${img(IC.chevR, 'action-icon')}</a>`).join('')}</div>
       <a class="c-prominent-link" href="#/"><span>Voir le parcours</span>${img(IC.arrowR)}</a>
     </div></div></div></section>`;

@@ -899,10 +899,8 @@ body.action-show{background:var(--rl-bg)}
 .rl-prize .pz.p1{background:#fff6cc;border:1px solid #f1d46a}
 .rl-prize .ic{font-size:24px;white-space:nowrap;flex:0 0 auto}.rl-prize .pz b{display:block;color:var(--rl-ink)}.rl-prize .pz small{display:block;color:#5b5d76;font-size:14px}.rl-prize .rl-muted b{display:inline}
 @media (min-width:1024px) and (min-height:620px){
-  body.action-show{overflow:hidden}
-  #page-home{height:calc(100vh - 78px)}
-  .rl-home{height:100%;box-sizing:border-box}
-  .rl-side{overflow:auto}
+  #page-home{min-height:calc(100vh - 78px)}
+  .rl-home{min-height:calc(100vh - 78px);box-sizing:border-box}
 }
 @media (max-width:1023px){.rl-home{grid-template-columns:1fr}.rl-legend .sep{margin-left:0}}
 @media (max-width:640px){.rl-jhead h1{font-size:21px}.rl-brand span{font-size:17px}.rl-user .rl-stat{display:none}.rl-hdr{gap:10px}}
@@ -929,6 +927,24 @@ body.action-show{background:var(--rl-bg)}
 .rl-helpcard h2{margin-top:0!important}
 .rl-helpcard .rl-help .lg{display:inline!important}.rl-helpcard .rl-help .sm{display:none!important}
 #site-header .rl-nav{display:flex!important}
+
+/* défilement et animations douces */
+html{scroll-behavior:smooth}
+html,body,.rl-pview,#view,.--tab-panel,.rl-side,.tablewrap{scrollbar-width:thin;scrollbar-color:#c7cbe0 transparent}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:#c7cbe0;border-radius:99px;border:3px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-thumb:hover{background:#9ea4c4;background-clip:padding-box;border:2px solid transparent}
+@keyframes rlfade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+#site > div:not(#app){animation:rlfade .28s ease-out both}
+.rl-card,.qcard,.rl-nextlink,.rl-btn,.rl-help,.rl-nav a,.rl-rank li{transition:background-color .18s ease,box-shadow .18s ease,transform .18s ease,border-color .18s ease}
+.rl-card:hover{box-shadow:0 6px 18px rgba(19,11,67,.08)}
+.rl-nextlink:hover{transform:translateX(2px)}
+.rl-btn:hover{transform:translateY(-1px);box-shadow:0 4px 12px rgba(255,102,0,.25)}
+.rl-node circle{transition:stroke-width .15s ease,filter .15s ease}
+.qopt{transition:background-color .15s ease,border-color .15s ease}
+.rl-pbar i{transition:width .6s cubic-bezier(.2,.8,.2,1)}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}#site > div{animation:none!important}.rl-card,.qcard,.rl-nextlink,.rl-btn{transition:none}}
 </style>
 </head>
 <body>
@@ -4586,18 +4602,18 @@ function renderTrack(tab) {
   } else {
     main = `<section class="about-section pb-48 md:pb-64"><div class="lg-container"><div class="inner flex-col md:flex-row">
       <div class="info mb-32 md:mb-0"><div class="c-textual-content --large"><h2>À propos de RabbitMQ</h2>
-        <div class="c-react-component c-react-wrapper-common-expander"><div class="c-expander compressed" id="expander"><div class="content">
+        <div class="c-react-component c-react-wrapper-common-expander"><div class="c-expander" id="expander"><div class="content">
           <p><a href="https://www.rabbitmq.com/" target="_blank" rel="noreferrer">RabbitMQ</a> est un broker de messages open source : un intermédiaire qui reçoit des messages d'applications productrices, les stocke dans des files et les distribue à des applications consommatrices. Il implémente notamment le protocole AMQP 0-9-1.</p>
           <p>Il sert à faire communiquer des services de manière asynchrone : le Producer dépose un message et continue son travail, sans attendre que le Consumer soit disponible. Les services sont ainsi découplés : on peut en arrêter, en redémarrer ou en ajouter sans casser les autres.</p>
           <p>Le modèle AMQP repose sur quelques objets : l'exchange reçoit les messages, les bindings et les routing keys décident dans quelles queues les copier, et les consumers lisent les queues. La fiabilité vient des acquittements (ACK/NACK), de la durabilité des files, de la persistance des messages et des publisher confirms.</p>
           <p>Cas d'usage typiques : traitement de commandes, envoi d'e-mails et de notifications, répartition de tâches longues entre plusieurs workers, intégration de microservices, absorption des pics de charge.</p>
           <p>Dans ce TP, vous utilisez le client Java officiel <code>com.rabbitmq:amqp-client</code> dans un broker simulé dans le navigateur. Le projet généré à la fin fonctionne avec un vrai RabbitMQ.</p>
-        </div><button type="button" id="expand-btn">Lire la suite sur RabbitMQ</button></div></div></div></div>
+        </div></div></div></div></div>
       <pre class="rl"><code>${['ConnectionFactory factory = new ConnectionFactory();', 'factory.setHost("localhost");', '', 'try (Connection c = factory.newConnection();', '     Channel ch = c.createChannel()) {', '    ch.queueDeclare("hello", false, false, false, null);', '    ch.basicPublish("", "hello", null,', '        "Hello, RabbitMQ!".getBytes(StandardCharsets.UTF_8));', '}'].map(hl).join('\n')}</code></pre>
     </div></div></section>
     <section class="exercises-section"><div class="lg-container"><div class="inner"><div class="info">
-      <h2><em class="c-underline">${EX.length} exercices pratiques</em> sur RabbitMQ. De la connexion au retry avec DLQ.</h2><hr class="c-divider">
-      <p>Progressez avec des exercices qui testent votre compréhension des concepts dans un broker simulé.</p>
+      <h2><em class="c-underline">${EX.length} parties de questions</em> sur RabbitMQ. De l’architecture au retry avec DLQ.</h2><hr class="c-divider">
+      <p>Progressez avec des questions courtes sur chaque notion du cours, puis gagnez des points avec les bonus.</p>
       <div class="exercises">${EX.slice(0, 3).map(e => `<a class="exercise" href="#/ex/${e.id}"><img alt="" class="c-icon c-exercise-icon" src="${exIconURI(e)}"><div class="exercise-info"><h3>${esc(e.title)}</h3><p>${esc((LESSONS[e.id] || {}).blurb || '')}</p></div>${img(IC.chevR, 'action-icon')}</a>`).join('')}</div>
       <a class="c-prominent-link" href="#/"><span>Voir le parcours</span>${img(IC.arrowR)}</a>
     </div></div></div></section>`;
