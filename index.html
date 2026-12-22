@@ -917,6 +917,18 @@ body.action-show{background:var(--rl-bg)}
 .quiz-verdict.ok .rl-btn{margin-left:auto}
 .quiz-verdict.ko{background:#fdecea;border:1px solid #f3b4ae;color:#8a1c14}
 .quiz-hint-h{font-size:15px;margin:14px 0 6px}
+.rl-help .sm{display:none}
+@media (max-width:640px){
+  #site-header .rl-hdr{flex-wrap:nowrap;gap:8px;min-height:56px}
+  .rl-brand span{display:none}.rl-brand img{width:28px;height:28px}
+  .rl-nav a{padding:6px 8px;font-size:14px}
+  .rl-user{gap:6px}.rl-user .c-avatar{width:30px;height:30px}
+  .rl-help{padding:5px 10px;font-size:13px}.rl-help .lg{display:none}.rl-help .sm{display:inline}
+}
+.rl-helpcard{margin-top:24px;padding:16px 18px;border:2px dashed #f3b4ae;border-radius:12px;background:#fff8f7}
+.rl-helpcard h2{margin-top:0!important}
+.rl-helpcard .rl-help .lg{display:inline!important}.rl-helpcard .rl-help .sm{display:none!important}
+#site-header .rl-nav{display:flex!important}
 </style>
 </head>
 <body>
@@ -4281,7 +4293,7 @@ function welcome() {
   const ov = document.createElement('div'); ov.className = 'overlay';
   ov.innerHTML = `<div class="modal narrow" role="dialog" aria-label="Bienvenue"><header><h2>TP RabbitMQ : système distribué de gestion des commandes</h2></header><div class="body">
     <p>Vous allez construire, pas à pas, le système de commandes d'une boutique : un <b>Order Producer</b>, un broker RabbitMQ et trois services consommateurs (<b>Payment</b>, <b>Inventory</b>, <b>Notification</b>).</p>
-    <p>6 parties de questions, une par thème du cours, puis 3 parties bonus pour gagner plus de points. Chaque partie réussie débloque la suivante.</p><p>Chaque partie rapporte des points ; les tests échoués et les indices en retirent. À égalité, le plus rapide l'emporte. <b>1<sup>re</sup> place : 1 mois de ChatGPT Plus</b> ; 2<sup>e</sup> et 3<sup>e</sup> places : coupon −25 %.</p>
+    <p>6 parties de questions, une par thème du cours, puis 3 parties bonus pour gagner plus de points. Vous pouvez les faire dans l’ordre que vous voulez ; la dernière s’ouvre après 3 parties réussies.</p><p>Chaque partie rapporte des points ; les tests échoués et les indices en retirent. À égalité, le plus rapide l'emporte. <b>1<sup>re</sup> place : 1 mois de ChatGPT Plus</b> ; 2<sup>e</sup> et 3<sup>e</sup> places : coupon −25 %.</p>
     <p class="note">L'exécution est simulée dans le navigateur : aucun broker réel, aucune connexion réseau. À la fin, vous obtenez un projet Java à tester sur un vrai RabbitMQ.</p>
     ${ONLINE ? '<p class="note">Version en ligne : votre nom et votre progression (parties, tests, indices) sont transmis à l\'enseignant pour le suivi de l\'atelier.</p>' : ''}
     <label class="f" for="w-name">Nom et prénom (obligatoire, apparaît dans le rapport)</label><input class="f" id="w-name" autocomplete="name" placeholder="ex. : Amina El Idrissi">
@@ -4429,7 +4441,8 @@ const TRACK_ICON = (s) => `<svg width="${s}" height="${s}" viewBox="0 0 64 64" a
 
 const statusOf = (ex) => { const st = stOf(ex); if (st.status === 'done') return 'completed'; if (isLocked(ex)) return 'locked'; if (st.status === 'progress') return 'in_progress'; return 'available'; };
 const STATUS_FR = { completed: 'Terminé', in_progress: 'En cours', available: 'Disponible', locked: 'Verrouillé' };
-function isLocked(ex) { const i = EX.indexOf(ex); return i > 0 && stOf(EX[i - 1]).status !== 'done'; }
+const FINAL_MIN = 3;
+function isLocked(ex) { return ex === EX[EX.length - 1] && EX.filter(e => e !== ex && stOf(e).status === 'done').length < FINAL_MIN; }
 function errorsTotal() { return EX.reduce((a, e) => a + (stOf(e).fails || 0), 0); }
 function hintsTotal() { return EX.reduce((a, e) => a + (stOf(e).hints || 0), 0); }
 const TROPHIES = [
@@ -4453,7 +4466,7 @@ function route() {
   document.body.className = 'theme-light user-signed_in' + (editor ? ' namespace-tracks controller-exercises action-edit editor-mode' : ' namespace-tracks controller-tracks action-show');
   if (m && EX.some(e => e.id === m[2])) {
     const ex = EX.find(e => e.id === m[2]);
-    if (isLocked(ex)) { const prev = EX[EX.indexOf(ex) - 1]; toast(`Réussissez d'abord la partie ${prev.num} (${prev.title}) pour débloquer celle-ci.`); go('#/ex/' + (EX.find(e => !isLocked(e) && stOf(e).status !== 'done') || prev).id); return; }
+    if (isLocked(ex)) { const n = EX.filter(e => e !== ex && stOf(e).status === 'done').length; toast(`La dernière partie se débloque après ${FINAL_MIN} parties réussies (encore ${FINAL_MIN - n}).`); go('#/'); return; }
     if (editor) return openEditor(ex.id);
     return renderExPage(ex);
   }
@@ -4475,7 +4488,7 @@ function siteHeader(sec) {
       <div class="c-avatar" style="background-image:url(&quot;${avatarURI(ini)}&quot;)" title="${esc(S.name || 'Étudiant')}"></div>
     </div></div></header>`;
 }
-function helpBtn() { return `<button type="button" class="rl-help${S.help ? ' on' : ''}" data-help title="${S.help ? 'Cliquez pour annuler la demande' : 'Prévenir l’équipe : quelqu’un viendra vous aider'}">${S.help ? '✋ Aide demandée · annuler' : '✋ J’ai besoin d’aide'}</button>`; }
+function helpBtn() { return `<button type="button" class="rl-help${S.help ? ' on' : ''}" data-help title="${S.help ? 'Cliquez pour annuler la demande' : 'Prévenir l’équipe : quelqu’un viendra vous aider'}">✋ <span class="lg">${S.help ? 'Aide demandée · annuler' : 'J’ai besoin d’aide'}</span><span class="sm">${S.help ? 'Annuler' : 'Aide'}</span></button>`; }
 function toggleHelp() {
   if (S.help) { S.help = null; track('aide', S.current, 'Demande d’aide annulée'); toast('Demande d’aide annulée.'); }
   else { S.help = { t: Date.now(), part: S.current || null }; track('aide', S.current, 'Demande d’aide'); toast(ONLINE ? 'Demande envoyée : un membre de l’équipe arrive.' : 'Levez la main : un membre de l’équipe arrive.'); }
@@ -4495,12 +4508,13 @@ function pathSVG(vertical) {
     W = 1000; H = 430; const top = Math.ceil(N / 2), xs = (k, c) => 80 + k * (840 / (c - 1));
     pts = nodes.map((nd, i) => i < top ? [xs(i, top), 110 + (i % 2 ? 26 : -6)] : [xs(top - 1 - (i - top), top), 318 + ((i - top) % 2 ? -26 : 6)]);
   }
+  const nextPart = EX.find(e => statusOf(e) === 'in_progress') || EX.find(e => statusOf(e) === 'available');
   const doneIdx = EX.reduce((m, e, i) => stOf(e).status === 'done' ? i : m, -1);
   const allDone = EX.every(e => stOf(e).status === 'done');
   const seg = (a, b) => { const [x1, y1] = a, [x2, y2] = b; if (!vertical && Math.abs(y2 - y1) > 120) return `M${x1} ${y1} C${x1 + 90} ${y1} ${x2 + 90} ${y2} ${x2} ${y2}`; const mx = (x1 + x2) / 2, my = (y1 + y2) / 2; return vertical ? `M${x1} ${y1} Q${x1 + (x2 > x1 ? -30 : 30)} ${my} ${x2} ${y2}` : `M${x1} ${y1} Q${mx} ${y1 + (y2 > y1 ? -30 : 30)} ${x2} ${y2}`; };
   let lines = '', dots = '';
   for (let i = 1; i < N; i++) {
-    const on = i - 1 <= doneIdx && i <= doneIdx + 1, lv = nodes[i].final ? 4 : nodes[i].e.level;
+    const on = stOf(nodes[i - 1].e).status === 'done' && stOf(nodes[i].e).status === 'done', lv = nodes[i].final ? 4 : nodes[i].e.level;
     lines += `<path d="${seg(pts[i - 1], pts[i])}" fill="none" stroke="${on ? LV_COLOR[lv] : '#d9dce3'}" stroke-width="${on ? 7 : 5}" stroke-linecap="round"${on ? '' : ' stroke-dasharray="2 11"'}/>`;
   }
   const wrap = (t, max) => { const w = t.split(' '), out = ['']; for (const x of w) { if ((out[out.length - 1] + ' ' + x).trim().length > max && out[out.length - 1]) out.push(x); else out[out.length - 1] = (out[out.length - 1] + ' ' + x).trim(); } return out.slice(0, 3); };
@@ -4513,7 +4527,7 @@ function pathSVG(vertical) {
       return;
     }
     const e = nd.e, s = statusOf(e), col = LV_COLOR[e.level];
-    const cur = s === 'available' || s === 'in_progress';
+    const cur = e === nextPart;
     const fill = s === 'completed' ? col : s === 'locked' ? '#eef0f4' : '#fff', stroke = s === 'locked' ? '#c3c8d2' : col;
     const inner = s === 'completed' ? `<path d="M${x - 9} ${y + 1} l6 6 l12 -13" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>`
       : s === 'locked' ? `<g fill="none" stroke="#9aa1ad" stroke-width="2.6"><rect x="${x - 8}" y="${y - 2}" width="16" height="12" rx="2" fill="#9aa1ad"/><path d="M${x - 5} ${y - 2} v-4 a5 5 0 0 1 10 0 v4"/></g>`
@@ -4559,7 +4573,7 @@ function renderTrack(tab) {
         <div class="rl-jhead"><h1>Vous avez fait <em>${String(pct).replace('.', ',')} %</em> du parcours. <span>${pct === 100 ? 'Parcours terminé ! 🏆' : pct ? 'Continuez comme ça ! 🚀' : 'C’est parti ! 🚀'}</span></h1>
           <div class="rl-pbar"><i style="width:${pct}%"></i></div></div>
         <div class="rl-path">${pathSVG(vertical)}</div>
-        <div class="rl-legend"><span><i class="d done"></i>Terminée</span><span><i class="d cur"></i>À faire</span><span><i class="d lock"></i>Verrouillée</span><span><b style="color:#e0a800">★</b> Bonus</span><span class="sep">6 parties, puis 3 bonus. Chaque partie réussie débloque la suivante.</span></div>
+        <div class="rl-legend"><span><i class="d done"></i>Terminée</span><span><i class="d cur"></i>À faire</span><span><i class="d lock"></i>Verrouillée</span><span><b style="color:#e0a800">★</b> Bonus</span><span class="sep">Fais les parties dans l’ordre que tu veux. La dernière s’ouvre après ${FINAL_MIN} parties réussies.</span></div>
       </section>
       <aside class="rl-side">
         <section class="rl-card rl-next">${next ? `<h3>${statusOf(next) === 'in_progress' ? 'Reprendre' : 'Prochaine partie'}</h3><a class="rl-nextlink" href="#/ex/${next.id}"><span class="n" style="background:${LV_COLOR[next.level]}">${next.num}</span><span><b>${esc(next.title)}</b><small>${pointsOf(next)} points · ≈ ${next.minutes} min</small></span><span class="go">→</span></a>` : '<h3>Parcours terminé 🏆</h3><p class="rl-muted">Bravo ! Toutes les parties et tous les bonus sont réussis. Regardez votre place dans le classement.</p>'}</section>
@@ -4634,7 +4648,7 @@ function renderExPage(ex) {
           <h3>Exemple</h3><pre class="rl"><code>${(L.example || '').split('\n').map(hl).join('\n')}</code></pre>
           <h2>Instructions</h2><p>${esc(ex.brief)}</p>${ex.scenarioText ? `<p>${esc(ex.scenarioText)}</p>` : ''}
           <h3>Tâches</h3><ol>${ex.goals.map(g => `<li>${esc(g)}</li>`).join('')}</ol>
-          <h2>Ressources</h2><ul>${(L.res || []).map(k => RES[k] ? `<li><a href="${RES[k][1]}" target="_blank" rel="noreferrer">${esc(RES[k][0])}</a></li>` : '').join('')}</ul>
+          <div class="rl-helpcard"><h2>Tu as besoin d’aide ?</h2><p>Clique sur le bouton : un membre de l’équipe vient te voir à ta place.</p>${helpBtn()}</div>
           <div class="source"><hr class="c-divider --small"><h3>Navigation</h3><p>${prev ? `<a href="#/ex/${prev.id}">← ${esc(prev.title)}</a>` : ''}${prev && next ? ' · ' : ''}${next ? `<a href="#/ex/${next.id}">${esc(next.title)} →</a>` : ''}</p></div>
         </section>
       </div>

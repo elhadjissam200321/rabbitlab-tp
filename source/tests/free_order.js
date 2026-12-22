@@ -1,0 +1,21 @@
+const { chromium } = require('playwright'); const path = require('path');
+global.window = global; require('../src/sim.js'); require('../src/exercises.js'); require('../src/quiz_parcours.js');
+const QX = global.RL.EXERCISES;
+(async () => {
+  const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+  const p = await b.newPage({ viewport: { width: 390, height: 844 } }); const errs = []; p.on('pageerror', e => errs.push(e.message));
+  await p.goto('file://' + path.resolve(__dirname, '../dist/RabbitLab-TP.html')); await p.fill('#w-name', 'Test'); await p.click('#w-go');
+  const solve = async (ex) => { await p.evaluate(id => { location.hash = '#/edit/' + id; }, ex.id); await p.waitForTimeout(250); for (const q of ex.questions) for (const k of [].concat(q.answer)) await p.click(`.qcard[data-q="${q.id}"] input[value="${k}"]`); await p.click('#eb-test'); await p.waitForTimeout(150); return /Bravo/.test(await p.locator('.quiz-verdict').innerText()); };
+  const last = QX[QX.length - 1];
+  await p.evaluate(id => { location.hash = '#/edit/' + id; }, last.id); await p.waitForTimeout(250); console.log('last locked at 0 ->', await p.evaluate(() => location.hash));
+  console.log('b1 first:', await solve(QX[6]), '| p05:', await solve(QX[4]));
+  await p.evaluate(id => { location.hash = '#/edit/' + id; }, last.id); await p.waitForTimeout(250); console.log('last after 2 ->', await p.evaluate(() => location.hash));
+  console.log('p02:', await solve(QX[1]));
+  console.log('last after 3:', await solve(last));
+  await p.evaluate(() => { location.hash = '#/ex/p03'; }); await p.waitForTimeout(300);
+  await p.screenshot({ path: '/tmp/m-ex.png' });
+  await p.locator('.rl-helpcard [data-help]').click(); await p.waitForTimeout(200);
+  console.log('help on:', await p.evaluate(() => !!window.RabbitLab.state().help), (await p.locator('.rl-helpcard [data-help]').innerText()).trim());
+  await p.evaluate(() => { location.hash = '#/'; }); await p.waitForTimeout(300); await p.screenshot({ path: '/tmp/m-home.png' });
+  console.log('errors', errs); await b.close();
+})();

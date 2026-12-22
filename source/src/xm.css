@@ -202,3 +202,15 @@ body.action-show{background:var(--rl-bg)}
 .quiz-verdict.ok .rl-btn{margin-left:auto}
 .quiz-verdict.ko{background:#fdecea;border:1px solid #f3b4ae;color:#8a1c14}
 .quiz-hint-h{font-size:15px;margin:14px 0 6px}
+.rl-help .sm{display:none}
+@media (max-width:640px){
+  #site-header .rl-hdr{flex-wrap:nowrap;gap:8px;min-height:56px}
+  .rl-brand span{display:none}.rl-brand img{width:28px;height:28px}
+  .rl-nav a{padding:6px 8px;font-size:14px}
+  .rl-user{gap:6px}.rl-user .c-avatar{width:30px;height:30px}
+  .rl-help{padding:5px 10px;font-size:13px}.rl-help .lg{display:none}.rl-help .sm{display:inline}
+}
+.rl-helpcard{margin-top:24px;padding:16px 18px;border:2px dashed #f3b4ae;border-radius:12px;background:#fff8f7}
+.rl-helpcard h2{margin-top:0!important}
+.rl-helpcard .rl-help .lg{display:inline!important}.rl-helpcard .rl-help .sm{display:none!important}
+#site-header .rl-nav{display:flex!important}
