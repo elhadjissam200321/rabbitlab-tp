@@ -4309,7 +4309,7 @@ function welcome() {
   const ov = document.createElement('div'); ov.className = 'overlay';
   ov.innerHTML = `<div class="modal narrow" role="dialog" aria-label="Bienvenue"><header><h2>TP RabbitMQ : système distribué de gestion des commandes</h2></header><div class="body">
     <p>Vous allez construire, pas à pas, le système de commandes d'une boutique : un <b>Order Producer</b>, un broker RabbitMQ et trois services consommateurs (<b>Payment</b>, <b>Inventory</b>, <b>Notification</b>).</p>
-    <p>6 parties de questions, une par thème du cours, puis 3 parties bonus pour gagner plus de points. Vous pouvez les faire dans l’ordre que vous voulez ; la dernière s’ouvre après 3 parties réussies.</p><p>Chaque partie rapporte des points ; les tests échoués et les indices en retirent. À égalité, le plus rapide l'emporte. <b>1<sup>re</sup> place : 1 mois de ChatGPT Plus</b> ; 2<sup>e</sup> et 3<sup>e</sup> places : coupon −25 %.</p>
+    <p>6 parties de questions, une par thème du cours, puis 3 parties bonus pour gagner plus de points. Vous pouvez les faire dans l’ordre que vous voulez ; la dernière s’ouvre après 3 parties réussies.</p><p>Chaque partie rapporte des points ; les tests échoués et les indices en retirent. À égalité, le plus rapide l'emporte. <b>1<sup>re</sup> place : 1 mois de ChatGPT Plus</b> ; 2<sup>e</sup> et 3<sup>e</sup> places : coupon −50 %.</p>
     <p class="note">L'exécution est simulée dans le navigateur : aucun broker réel, aucune connexion réseau. À la fin, vous obtenez un projet Java à tester sur un vrai RabbitMQ.</p>
     ${ONLINE ? '<p class="note">Version en ligne : votre nom et votre progression (parties, tests, indices) sont transmis à l\'enseignant pour le suivi de l\'atelier.</p>' : ''}
     <label class="f" for="w-name">Nom et prénom (obligatoire, apparaît dans le rapport)</label><input class="f" id="w-name" autocomplete="name" placeholder="ex. : Amina El Idrissi">
@@ -4596,7 +4596,7 @@ function renderTrack(tab) {
         <section class="rl-card"><h3>Classement <span class="live">${ONLINE ? '● en direct' : ''}</span></h3><div id="rank-body">${rankHTML()}</div></section>
         <section class="rl-card rl-prize"><h3>Récompenses</h3>
           <div class="pz p1"><span class="ic">🥇</span><span><b>1<sup>re</sup> place</b><small>1 mois de ChatGPT Plus</small></span></div>
-          <div class="pz"><span class="ic">🥈🥉</span><span><b>2<sup>e</sup> et 3<sup>e</sup> places</b><small>Coupon −25 % sur ChatGPT Plus</small></span></div>
+          <div class="pz"><span class="ic">🥈🥉</span><span><b>2<sup>e</sup> et 3<sup>e</sup> places</b><small>Coupon −50 % sur ChatGPT Plus</small></span></div>
           <p class="rl-muted">Votre score : <b>${totalScore()}</b> / ${MAX_SCORE}. Chaque test échoué et chaque indice retirent des points.</p></section>
       </aside></div>`;
   } else {
