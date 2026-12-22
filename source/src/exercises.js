@@ -224,9 +224,9 @@ EX.push(quizPart({
     { id: 'q4', type: 'single', prompt: 'Pour RabbitMQ, le corps d’un message est…',
       options: ['une String Java', 'un tableau d’octets', 'un objet JSON obligatoirement', 'un objet Java sérialisé obligatoirement'], answer: 1,
       why: 'Le broker transporte des octets sans les interpréter. Le format (texte, JSON…) est une convention entre producteur et consommateur.', clue: 'Que fait getBytes() ?' },
-    { id: 'q5', type: 'multi', prompt: 'Quels arguments de basicPublish sont dans le bon ordre ? (cochez toutes les bonnes réponses)', code: 'channel.basicPublish(exchange, routingKey, props, body);',
+    { id: 'q5', type: 'multi', prompt: 'Quels appels mettent chaque valeur à sa place : un nom d’exchange en 1er, une routing key en 2e, le corps en dernier ? (cochez toutes les bonnes réponses)', code: 'channel.basicPublish(exchange, routingKey, props, body);',
       options: ['channel.basicPublish("", "payment.queue", null, body)', 'channel.basicPublish("payment.queue", "", null, body)', 'channel.basicPublish("orders.exchange", "order.created", null, body)', 'channel.basicPublish(body, "payment.queue", null, "")'], answer: [0, 2],
-      why: 'L’ordre est : exchange, routing key, propriétés, corps.', clue: 'Comparez chaque appel à la signature donnée.' }
+      why: 'L’ordre est : exchange, routing key, propriétés, corps. B met le nom d’une file à la place de l’exchange : l’exchange « payment.queue » n’existe pas (erreur 404).', clue: 'Comparez chaque appel à la signature donnée.' }
   ],
   hints: ['Avec l’exchange par défaut, la routing key est le nom de la file.', 'basicPublish ne vérifie pas qu’une file a reçu le message.', 'Signature : basicPublish(exchange, routingKey, props, body).'],
   project: () => ({ charset: 'UTF_8', message: 'Commande #1001 validée : 450 €' })
