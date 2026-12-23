@@ -146,7 +146,7 @@ part({ id: 'b3', num: 'B3', title: 'Bonus · Retry et DLQ', level: 4, mandatory:
       'x-dead-letter-exchange donne l’exchange qui reçoit les messages « morts ».', 'Cherchez « dead-letter » dans le nom.'),
     S('x-message-ttl = 5000 veut dire…', ['Les messages vivent 5 secondes dans cette queue', 'La queue garde 5000 messages', 'Le port est 5000', 'Le Consumer attend 5000 messages'], 0,
       'TTL = time to live, en millisecondes : 5000 ms = 5 s.', 'TTL = durée de vie.'),
-    S('Dans le retry du TP, après 3 nouvelles tentatives ratées, le message…', ['Est remis à l’infini dans la queue', 'Part dans la DLQ', 'Est renvoyé au Producer', 'Est copié dans toutes les queues'], 1,
+    S('Un service réessaie un message 3 fois au maximum. Si les 3 essais échouent, le message…', ['Est remis à l’infini dans la queue', 'Part dans la DLQ', 'Est renvoyé au Producer', 'Est copié dans toutes les queues'], 1,
       'On réessaie un nombre limité de fois, puis on range le message en DLQ.', 'On ne réessaie pas à l’infini.')
   ],
   hints: ['DLX = exchange des messages morts ; DLQ = la queue où ils arrivent.', 'TTL en millisecondes.'] })
