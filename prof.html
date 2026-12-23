@@ -396,7 +396,7 @@ function mainView() {
       <span class="brand"><svg class="hex"><use href="#hex"/></svg><b>TP RabbitLab</b><span class="tagline">Suivi de l'atelier</span></span>
       <div class="pills" id="kpis"></div>
       <div class="acts"><span class="live" id="live"><i></i><span>—</span></span>
-        <button class="kbtn" id="b-csv">Exporter CSV</button><button class="kbtn danger" id="b-del">Effacer les données</button><button class="kbtn" id="b-out">Quitter</button></div>
+        <button class="kbtn" id="b-snd" title="Son joué à chaque nouvelle demande d’aide"></button><button class="kbtn" id="b-csv">Exporter CSV</button><button class="kbtn danger" id="b-del">Effacer les données</button><button class="kbtn" id="b-out">Quitter</button></div>
     </div></header>
     <main><div id="banner"></div><div class="session" id="session"></div>
       <section class="stage"><h1 class="ktitle">Classement</h1><div id="podium"></div><div id="hiddenrank"></div>
@@ -415,10 +415,12 @@ function mainView() {
   $('#det').ontoggle = () => { detOpen = $('#det').open; };
   $('#b-out').onclick = () => { sessionStorage.removeItem('rl-prof-key'); clearInterval(timer); KEY = ''; loginView(); };
   $('#b-csv').onclick = exportCSV;
+  const sndLbl = () => { $('#b-snd').textContent = SND.on ? '🔔 Son activé' : '🔕 Son coupé'; };
+  sndLbl(); $('#b-snd').onclick = () => { SND.on = !SND.on; try { localStorage.setItem('rl-snd', SND.on ? '1' : '0'); } catch (e) {} sndLbl(); if (SND.on) chime(); };
   $('#b-del').onclick = async () => { if (!confirm('Effacer définitivement les données de tous les étudiants ?\n(À faire avant une nouvelle séance.)')) return; try { await api('DELETE'); podAnim = true; await refresh(); } catch (e) { alert('Échec : ' + e.message); } };
   $('#scrim').onclick = closeDrawer;
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
-  sessionApi().catch(() => {}).finally(() => { renderSession(); render(); }); render(); clearInterval(timer); timer = setInterval(refresh, 10000); setInterval(() => { renderLive(); renderSession(); }, 1000);
+  sessionApi().catch(() => {}).finally(() => { renderSession(); render(); }); render(); clearInterval(timer); timer = setInterval(refresh, 5000); setInterval(() => { renderLive(); renderSession(); }, 1000);
 }
 let podAnim = true, detOpen = false, podKey = '';
 const SHAPES = [
@@ -428,12 +430,30 @@ const SHAPES = [
   ['#002060', '<rect x="3" y="3" width="18" height="18" rx="1"/>']];
 function renderLive() { const l = $('#live'); if (!l) return; l.classList.toggle('err', !!lastErr); l.lastChild.textContent = lastErr ? 'Erreur : ' + lastErr : `à jour ${ago(lastOk - skew)}`; }
 
+/* ===== son des demandes d'aide ===== */
+const SND = { on: true, ctx: null, seen: null };
+try { SND.on = localStorage.getItem('rl-snd') !== '0'; } catch (e) {}
+function audioCtx() { try { if (!SND.ctx) SND.ctx = new (window.AudioContext || window.webkitAudioContext)(); if (SND.ctx.state === 'suspended') SND.ctx.resume(); } catch (e) {} return SND.ctx; }
+['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, audioCtx, { passive: true }));
+function chime() {
+  const c = audioCtx(); if (!c) return; const t0 = c.currentTime + .02;
+  [[880, 0], [1175, .16], [1568, .32]].forEach(([f, d]) => { const o = c.createOscillator(), g = c.createGain(); o.type = 'sine'; o.frequency.value = f;
+    g.gain.setValueAtTime(0, t0 + d); g.gain.linearRampToValueAtTime(.35, t0 + d + .02); g.gain.exponentialRampToValueAtTime(.001, t0 + d + .45);
+    o.connect(g); g.connect(c.destination); o.start(t0 + d); o.stop(t0 + d + .5); });
+}
+function helpSound(helpers) {
+  const keys = new Set(helpers.map(s => s.sid + ':' + s.help.t));
+  const fresh = SND.seen && [...keys].some(k => !SND.seen.has(k));
+  SND.seen = keys;
+  if (fresh && SND.on) { chime(); setTimeout(chime, 1200); }
+}
 function render() {
   if (!$('#scoreboard')) return;
   renderLive();
   const n = data.length, on = data.filter(s => state(s) === 'on').length, fin = data.filter(x => finished(x) && !isStaff(x)).length;
   const strug = data.filter(s => struggling(s) && state(s) !== 'off').length;
   const helpers = data.filter(s => s.help && state(s) !== 'off').sort((a, b) => a.help.t - b.help.t);
+  helpSound(helpers);
   const nst = data.filter(x => !isStaff(x)).length;
   const doneN = (s) => PARTS.filter(([id]) => s.parts && s.parts[id] && s.parts[id].s === 'done').length;
   $('#kpis').innerHTML = [[nst, 'participants'], [on, 'en ligne'], [fin, 'ont tout fini'], [helpers.length, 'aide', helpers.length ? 'bad' : ''], [strug, 'en difficulté', strug ? 'warn' : '']]

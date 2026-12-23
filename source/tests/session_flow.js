@@ -13,7 +13,7 @@ const QX = global.RL.EXERCISES;
   pr.on('dialog', d => d.accept());
   await pr.goto('http://127.0.0.1:8787/prof'); await pr.waitForTimeout(400); await pr.fill('#k', 'test-key-123'); await pr.keyboard.press('Enter'); await pr.waitForTimeout(2500);
   await pr.screenshot({ path: '/tmp/prof-wait.png', clip: { x: 0, y: 0, width: 1440, height: 560 } });
-  await pr.selectOption('#s-min', '15'); await pr.click('#s-start'); await pr.waitForTimeout(1500);
+  await pr.fill('#s-dur', '15:00'); await pr.click('#s-start'); await pr.waitForTimeout(1500);
   console.log('prof chrono:', await pr.locator('#chrono').innerText());
   await st.waitForTimeout(6000);
   console.log('gate after start:', await st.locator('#rl-gate').count(), '| header timer:', await st.locator('#st-time').innerText());
