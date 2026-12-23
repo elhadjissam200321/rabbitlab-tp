@@ -643,6 +643,7 @@ function ctxFor(ex) {
   return { state: st, program: () => RL.buildProgram(ex, st), session: () => (live[ex.id] = live[ex.id] || RL.newSession(ex.id === 'p10' ? { retryQueue: 'payment.queue' } : undefined)), adopt: (s) => { live[ex.id] = s; } };
 }
 function doTests() {
+  if (sesBlocked()) { toast(sesState() === 'ended' ? 'Le temps est écoulé : les réponses sont fermées.' : 'Attendez le démarrage de l’atelier.'); updateGate(); return; }
   const ex = cur(), st = stOf(ex);
   let results;
   try { results = ex.tests(ctxFor(ex)); }
@@ -1043,13 +1044,49 @@ function welcome() {
     <button class="btn primary wl-go" id="w-go">Commencer</button>
   </div></div>`;
   document.body.appendChild(ov);
-  const go = () => { const n = $('#w-name', ov).value.trim().slice(0, 80); if (n.length < 3) { $('#w-name', ov).focus(); $('#w-name', ov).style.borderColor = '#d93025'; $('#w-err', ov).textContent = 'Indiquez votre nom et prénom (3 caractères minimum).'; return; } S.name = n; S.started = Date.now(); save(); ov.remove(); updName(); track('début', null, 'Atelier commencé'); };
+  const go = () => { const n = $('#w-name', ov).value.trim().slice(0, 80); if (n.length < 3) { $('#w-name', ov).focus(); $('#w-name', ov).style.borderColor = '#d93025'; $('#w-err', ov).textContent = 'Indiquez votre nom et prénom (3 caractères minimum).'; return; } S.name = n; S.started = Date.now(); save(); ov.remove(); updName(); track('début', null, 'Atelier commencé'); updateGate(); };
   $('#w-go', ov).onclick = go; $('#w-name', ov).addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); }); $('#w-name', ov).addEventListener('input', () => { $('#w-err', ov).textContent = ''; $('#w-name', ov).style.borderColor = ''; });
   setTimeout(() => $('#w-name', ov).focus(), 50);
 }
 function updName() { if (location.hash.startsWith('#/edit')) return; route(); }
+/* ===== séance commune (chrono lancé par l'enseignant) ===== */
+let SES = null, sesPrev = null, sesSkew = 0;
+const sesNow = () => Date.now() + sesSkew;
+function sesState() { if (!SES) return null; if (SES.state === 'waiting') return 'waiting'; return sesNow() >= SES.end ? 'ended' : 'running'; }
+const sesBlocked = () => { const st = sesState(); return st === 'waiting' || st === 'ended'; };
+function pollSession() {
+  if (!ONLINE) return;
+  fetch('/api/session', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(d => {
+    if (!d || !d.state) return; sesSkew = d.now - Date.now(); SES = d; updateGate();
+  }).catch(() => {});
+}
+const mmss = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
+function updateGate() {
+  const st = sesState();
+  if (st !== sesPrev) {
+    if (sesPrev === 'waiting' && st === 'running') toast('C’est parti ! Vous avez ' + Math.round((SES.end - SES.start) / 60000) + ' minutes.');
+    if (st === 'ended' && location.hash.startsWith('#/edit')) { go('#/'); }
+    if (st === 'ended') track('fin', null, 'Temps écoulé');
+    sesPrev = st;
+  }
+  let g = $('#rl-gate');
+  if (!S.name || !st || st === 'running') { if (g) { g.classList.add('out'); setTimeout(() => g && g.remove(), 300); } return; }
+  if (!g) { g = document.createElement('div'); g.id = 'rl-gate'; document.body.appendChild(g); }
+  const key = st;
+  if (g.dataset.k === key) return; g.dataset.k = key; g.classList.remove('out');
+  g.innerHTML = st === 'waiting'
+    ? `<div class="gate-box"><img alt="" src="${LOGO_URI}"><h2>Bienvenue, ${esc(dispName())}</h2><p>L’atelier n’a pas encore commencé.<br>Il démarrera au signal de l’enseignant.</p><div class="gate-wait"><i></i><i></i><i></i></div></div>`
+    : `<div class="gate-box end"><div class="gate-flag">⏱</div><h2>Temps écoulé !</h2><p>L’atelier est terminé. Vos réponses sont enregistrées.</p><div class="gate-score"><b>${totalScore()}</b><span>points</span></div><p class="gate-sm">Le classement est dévoilé à l’écran.</p></div>`;
+}
 function tick() {
-  const el = $('#st-time'); if (!el) return;
+  const el = $('#st-time');
+  const st = sesState();
+  if (st && st !== sesPrev) updateGate();
+  if (!el) return;
+  const box = el.parentElement;
+  if (st === 'running') { const left = SES.end - sesNow(); el.textContent = mmss(left); box.classList.toggle('rl-late', left < 5 * 60000); box.title = 'Temps restant'; return; }
+  if (st === 'waiting') { el.textContent = 'en attente'; return; }
+  if (st === 'ended') { el.textContent = 'terminé'; box.classList.add('rl-late'); return; }
   const ms = S.started ? Date.now() - S.started : 0, s = Math.floor(ms / 1000);
   el.textContent = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 }
@@ -1499,6 +1536,7 @@ function boot() {
   if (!S.sid) { S.sid = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)).replace(/[^\w-]/g, ''); save(); }
   if (!S.started) welcome(); else track('reprise', S.current, 'Page ouverte');
   setInterval(tick, 1000);
+  pollSession(); setInterval(() => { if (document.visibilityState === 'visible') pollSession(); }, 5000);
   setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - lastSync > 25000) sync(); }, 5000);
   document.addEventListener('visibilitychange', () => scheduleSync(300));
   window.RabbitLab = { state: () => S, select: (id) => go('#/edit/' + id), run: doRun, test: doTests, live, files: projectFiles, report: reportHTML };

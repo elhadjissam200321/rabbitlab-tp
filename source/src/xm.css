@@ -283,3 +283,22 @@ html,body,.rl-pview,#view,.--tab-panel,.rl-side,.tablewrap{scrollbar-width:thin;
 .rl-hcard.next .go{margin-left:auto;align-self:center;font-weight:600;color:#002060;font-size:13px;border:1px solid #b9c6d3;border-radius:6px;padding:4px 10px}
 .rl-hcard.locked{opacity:.6}.rl-hcard.locked .ic{background:#f0f2f4;color:#8a9aa0}.rl-hcard.locked p{font-size:13px;color:#5f6c70}
 .quiz-hint-h{display:none}
+/* écran d'attente / fin de séance */
+#rl-gate{position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;background:rgba(35,55,59,.72);backdrop-filter:blur(3px);animation:gatein .3s ease both;padding:20px}
+#rl-gate.out{animation:gateout .3s ease both}
+@keyframes gatein{from{opacity:0}to{opacity:1}}@keyframes gateout{to{opacity:0}}
+.gate-box{background:#fff;border-radius:16px;padding:30px 28px;max-width:420px;width:100%;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.25);animation:gatepop .4s cubic-bezier(.2,.9,.3,1.2) both}
+@keyframes gatepop{from{transform:scale(.9);opacity:0}to{transform:none;opacity:1}}
+.gate-box img{width:46px;height:46px}.gate-box h2{font-size:24px;margin:10px 0 6px;color:#23373b}.gate-box p{color:#4a5a5e;margin:0 0 6px}
+.gate-wait{display:flex;gap:8px;justify-content:center;margin-top:16px}
+.gate-wait i{width:10px;height:10px;border-radius:50%;background:#2e8fb8;animation:gdot 1.2s ease-in-out infinite}
+.gate-wait i:nth-child(2){animation-delay:.15s}.gate-wait i:nth-child(3){animation-delay:.3s}
+@keyframes gdot{0%,80%,100%{transform:scale(.6);opacity:.4}40%{transform:scale(1);opacity:1}}
+.gate-box.end{border-top:6px solid #bf0000}
+.gate-flag{font-size:40px;animation:gshake .6s ease .2s both}
+@keyframes gshake{0%,100%{transform:rotate(0)}25%{transform:rotate(-14deg)}50%{transform:rotate(12deg)}75%{transform:rotate(-6deg)}}
+.gate-score{display:inline-flex;flex-direction:column;align-items:center;margin:14px 0 4px;padding:12px 26px;border-radius:12px;background:#e8eef5}
+.gate-score b{font-size:40px;line-height:1;color:#002060}.gate-score span{font-size:13px;color:#4a5a5e}
+.gate-sm{font-size:13px}
+.rl-stat.rl-late{color:#bf0000!important;font-weight:700}
+@media (prefers-reduced-motion:reduce){#rl-gate,.gate-box,.gate-flag,.gate-wait i{animation:none!important}}

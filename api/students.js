@@ -17,7 +17,7 @@ module.exports = async (req, res) => {
   try {
     const [ids] = await pipeline([['SMEMBERS', 'rl:ids']]);
     if (req.method === 'DELETE') {
-      const cmds = (ids || []).map((id) => ['DEL', 'rl:s:' + id]); cmds.push(['DEL', 'rl:ids']);
+      const cmds = (ids || []).map((id) => ['DEL', 'rl:s:' + id]); cmds.push(['DEL', 'rl:ids']); cmds.push(['DEL', 'rl:session']);
       await pipeline(cmds);
       return res.status(200).json({ deleted: (ids || []).length });
     }

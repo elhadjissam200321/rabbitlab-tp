@@ -26,6 +26,12 @@ module.exports = async (req, res) => {
     parts: b.parts && typeof b.parts === 'object' ? b.parts : {},
     activity: Array.isArray(b.activity) ? b.activity.slice(-150).map((a) => ({ t: Number(a.t) || 0, type: String(a.type || '').slice(0, 20), part: a.part ? String(a.part).slice(0, 8) : null, detail: String(a.detail || '').slice(0, 200) })) : [],
   };
+  // Après la fin du chrono, les scores sont figés : on n'accepte plus de nouvelles réponses.
+  try {
+    const [sv] = await pipeline([['GET', 'rl:session']]);
+    const ses = sv ? JSON.parse(sv) : null;
+    if (ses && ses.end && Date.now() > ses.end + 10000) return res.status(204).end();
+  } catch (e) { /* sans séance : on enregistre normalement */ }
   const json = JSON.stringify(doc);
   if (json.length > 80000) return res.status(413).json({ error: 'trop volumineux' });
   try {

@@ -226,6 +226,23 @@ tr:hover td{background:#eef3f8!important;cursor:pointer}tr.needhelp td{backgroun
 .kdetails summary::before{border-color:#002060}
 .chip.on{background:#002060}
 .kdetails .toolbar input:focus{border-color:#002060}
+
+.session{display:flex;align-items:center;gap:16px;flex-wrap:wrap;background:#fff;border:1px solid #e4e8ee;border-radius:10px;padding:14px 18px;margin-bottom:22px;color:#23373b;box-shadow:0 1px 0 #e4e8ee,0 2px 6px rgba(35,55,59,.06)}
+.session .sx{display:flex;flex-direction:column;margin-right:auto}.session .sx b{font-size:17px}.session .sx span{color:#5f6c70;font-size:13px}
+.session.waiting{border-left:5px solid #2e8fb8}.session.running{border-left:5px solid #14b03d}.session.ended{border-left:5px solid #bf0000}
+.session .dur{font-weight:600;font-size:13px;color:#4a5a5e;display:flex;align-items:center;gap:8px}
+.session select{font:inherit;border:1px solid #d6dce3;border-radius:6px;padding:7px 8px}
+.kbtn.go{background:#14b03d;color:#fff;font-size:15px;padding:11px 20px}.kbtn.go:hover{background:#0f9533;color:#fff}
+.chrono{font-size:44px;font-weight:700;font-variant-numeric:tabular-nums;color:#002060;letter-spacing:1px;line-height:1}
+.chrono.late{color:#bf0000;animation:blinkc 1s steps(2,end) infinite}
+@keyframes blinkc{50%{opacity:.55}}
+.cbar{flex:1 1 200px;height:8px;border-radius:99px;background:#eef0f5;overflow:hidden;min-width:160px}.cbar i{display:block;height:100%;background:#2e8fb8;border-radius:99px;transition:width 1s linear}
+.veil{display:flex;flex-direction:column;align-items:center;gap:6px;background:#fff;border:1px dashed #c7cdd6;border-radius:10px;padding:40px 20px;max-width:640px;margin:0 auto;color:#23373b}
+.veil b{font-size:20px}.veil span{color:#5f6c70}
+.ghostbtn{margin-top:10px;background:#fff;border:1px solid #d6dce3;box-shadow:none;font-weight:600}
+.confetti{position:fixed;inset:0;pointer-events:none;z-index:50;overflow:hidden}
+.confetti i{position:absolute;top:-20px;width:9px;height:14px;border-radius:2px;animation:fall linear forwards}
+@keyframes fall{to{top:105%;transform:translateX(40px) rotate(720deg)}}
 @media (max-width:1050px){.board{grid-template-columns:1fr}.pills{margin:0}}
 @media (max-width:640px){.kbar{position:static}.kbtn{white-space:nowrap;padding:6px 10px;font-size:12px}.acts{width:100%;overflow-x:auto}.pill{padding:4px 10px;font-size:12px}.pill b{font-size:15px}.kbar .in{padding:10px 14px;gap:10px}.brand .tagline{display:none}.acts .live{display:none}main{padding:16px 12px 60px}
   .ktitle{font-size:22px}.kpod{gap:6px;min-height:270px}.col{width:31%}.col .plate{min-width:0;padding:6px 8px}.col .plate b{font-size:14px}.col .plate span{display:none}
@@ -248,7 +265,7 @@ const LEVELS = { 1: 'Découverte', 2: 'Compréhension', 3: 'Pratique', 4: 'Exper
 const MAX = PARTS.reduce((a, p) => a + p[4], 0);
 function score(s) { let t = 0; for (const [id, , , , pts] of PARTS) { const p = (s.parts || {})[id]; if (p && p.s === 'done') t += Math.round(pts * Math.max(0.3, 1 - 0.1 * (p.f || 0) - 0.15 * (p.h || 0))); } return t; }
 function lastDone(s) { let m = 0; for (const k in s.parts || {}) m = Math.max(m, s.parts[k].d || 0); return m; }
-function elapsed(s) { const d = lastDone(s); return d && s.started ? d - s.started : Infinity; }
+function elapsed(s) { const d = lastDone(s); const st = SESS && SESS.start ? SESS.start : s.started; return d && st ? d - st : Infinity; }
 function isPro(s) { return ['b1', 'b2', 'b3'].every(id => s.parts && s.parts[id] && s.parts[id].s === 'done'); }
 const STAFF = /-rmq\d{2}\s*$/i;
 const isStaff = (s) => STAFF.test(String(s.name || ''));
@@ -290,7 +307,43 @@ function loginView(msg) {
 
 function onData(j) { data = j.students || []; serverNow = j.now || Date.now(); skew = serverNow - Date.now(); lastOk = Date.now(); lastErr = ''; }
 
+let SESS = null, sesSkew2 = 0, peek = false, sesPrevState = null;
+async function sessionApi(action, minutes) {
+  const r = await fetch('/api/session', action ? { method: 'POST', headers: { 'x-prof-key': KEY, 'content-type': 'application/json' }, body: JSON.stringify({ action, minutes }), cache: 'no-store' } : { cache: 'no-store' });
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+  SESS = j; sesSkew2 = j.now - Date.now(); return j;
+}
+function sesSt() { if (!SESS) return 'waiting'; if (SESS.state === 'waiting') return 'waiting'; return Date.now() + sesSkew2 >= SESS.end ? 'ended' : 'running'; }
+const mmss = (ms) => { const t = Math.max(0, Math.ceil(ms / 1000)); return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
+function renderSession() {
+  const box = $('#session'); if (!box) return;
+  const st = sesSt(), nst = data.filter(x => !isStaff(x)).length;
+  if (st !== sesPrevState) { if (st === 'ended' && sesPrevState === 'running') { podAnim = true; podKey = ''; confetti(); } sesPrevState = st; box.dataset.k = ''; render(); return; }
+  if (st === 'running') { const left = SESS.end - (Date.now() + sesSkew2); const c = $('#chrono'); if (c) { c.textContent = mmss(left); c.classList.toggle('late', left < 5 * 60000); } const bar = $('#chronobar'); if (bar) bar.style.width = (100 * left / (SESS.end - SESS.start)) + '%'; }
+  if (box.dataset.k === st) return; box.dataset.k = st;
+  box.className = 'session ' + st;
+  box.innerHTML = st === 'waiting'
+    ? `<div class="sx"><b>L’atelier n’a pas commencé</b><span>${nst} participant${nst > 1 ? 's' : ''} connecté${nst > 1 ? 's' : ''}. Les étudiants attendent votre signal.</span></div>
+       <label class="dur">Durée <select id="s-min">${[15, 20, 30, 40, 45, 60].map(m => `<option value="${m}"${m === 30 ? ' selected' : ''}>${m} min</option>`).join('')}</select></label>
+       <button class="kbtn go" id="s-start">Démarrer l’atelier</button>`
+    : st === 'running'
+    ? `<div class="sx"><b>Atelier en cours</b><span>Temps restant</span></div><div class="chrono" id="chrono">--:--</div><div class="cbar"><i id="chronobar"></i></div><button class="kbtn" id="s-stop">Terminer maintenant</button>`
+    : `<div class="sx"><b>Atelier terminé</b><span>Les réponses sont fermées. Le classement est dévoilé.</span></div><button class="kbtn" id="s-reset">Nouvelle séance</button>`;
+  const act = async (a, m) => { try { await sessionApi(a, m); renderSession(); } catch (e) { alert('Échec : ' + e.message); } };
+  if ($('#s-start')) $('#s-start').onclick = () => { const m = Number($('#s-min').value) || 30; if (confirm(`Démarrer l’atelier pour ${m} minutes ? Le chrono démarre pour tous les étudiants.`)) act('start', m); };
+  if ($('#s-stop')) $('#s-stop').onclick = () => { if (confirm('Arrêter l’atelier maintenant ? Les réponses seront fermées.')) act('stop'); };
+  if ($('#s-reset')) $('#s-reset').onclick = () => { if (confirm('Préparer une nouvelle séance ? Le chrono revient à « en attente ». (Les données des étudiants ne sont pas effacées.)')) { peek = false; act('reset'); } };
+  renderSession();
+}
+function confetti() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const c = document.createElement('div'); c.className = 'confetti';
+  const col = ['#002060', '#2e8fb8', '#14b03d', '#bf0000', '#f5b301', '#ff4d4d'];
+  c.innerHTML = Array.from({ length: 90 }, (_, i) => `<i style="left:${Math.random() * 100}%;background:${col[i % col.length]};animation-delay:${(Math.random() * .8).toFixed(2)}s;animation-duration:${(2.2 + Math.random() * 1.6).toFixed(2)}s;transform:rotate(${Math.random() * 360}deg)"></i>`).join('');
+  document.body.appendChild(c); setTimeout(() => c.remove(), 4500);
+}
 async function refresh() {
+  try { await sessionApi(); } catch (e) { /* séance indisponible */ }
   try { onData(await api()); }
   catch (e) { if (e.status === 401) { sessionStorage.removeItem('rl-prof-key'); clearInterval(timer); return loginView('Code expiré ou modifié.'); } lastErr = e.message; }
   render();
@@ -304,8 +357,8 @@ function mainView() {
       <div class="acts"><span class="live" id="live"><i></i><span>—</span></span>
         <button class="kbtn" id="b-csv">Exporter CSV</button><button class="kbtn danger" id="b-del">Effacer les données</button><button class="kbtn" id="b-out">Quitter</button></div>
     </div></header>
-    <main><div id="banner"></div>
-      <section class="stage"><h1 class="ktitle">Classement</h1><div id="podium"></div>
+    <main><div id="banner"></div><div class="session" id="session"></div>
+      <section class="stage"><h1 class="ktitle">Classement</h1><div id="podium"></div><div id="hiddenrank"></div>
         <p class="prizes"><span class="pz g">1<sup>er</sup> · 1 mois ChatGPT Plus</span><span class="pz s">2<sup>e</sup> et 3<sup>e</sup> · coupon −50 %</span></p></section>
       <section class="board">
         <div class="bcol"><h2 class="bh">Scoreboard</h2><ol class="sboard" id="scoreboard"></ol></div>
@@ -324,7 +377,7 @@ function mainView() {
   $('#b-del').onclick = async () => { if (!confirm('Effacer définitivement les données de tous les étudiants ?\n(À faire avant une nouvelle séance.)')) return; try { await api('DELETE'); podAnim = true; await refresh(); } catch (e) { alert('Échec : ' + e.message); } };
   $('#scrim').onclick = closeDrawer;
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
-  render(); clearInterval(timer); timer = setInterval(refresh, 10000); setInterval(renderLive, 1000);
+  sessionApi().catch(() => {}).finally(() => { renderSession(); render(); }); render(); clearInterval(timer); timer = setInterval(refresh, 10000); setInterval(() => { renderLive(); renderSession(); }, 1000);
 }
 let podAnim = true, detOpen = false, podKey = '';
 const SHAPES = [
@@ -346,6 +399,13 @@ function render() {
     .map(([v, l, c]) => `<span class="pill ${c || ''}"><b>${v}</b>${l}</span>`).join('');
   document.title = (helpers.length ? `(${helpers.length}) ` : '') + 'Suivi · TP RabbitLab';
   $('#banner').innerHTML = (helpers.length ? `<div class="helpbar"><b>${helpers.length} demande${helpers.length > 1 ? 's' : ''} d'aide</b>${helpers.map(s => `<button class="helpme" data-sid="${esc(s.sid)}">${esc(nm(s))} <span>${PN[s.help.part] ? 'partie ' + PN[s.help.part][1] : 'accueil'} · ${ago(s.help.t)}</span></button>`).join('')}</div>` : '') + (n ? '' : `<div class="empty-stage">En attente des participants… Ils apparaissent ici dès qu'ils saisissent leur nom sur <b>rabbitlab-tp.vercel.app</b>.</div>`);
+  const revealed = sesSt() === 'ended' || peek;
+  $('#hiddenrank').innerHTML = revealed ? (sesSt() !== 'ended' ? '<button class="kbtn ghostbtn" id="b-hide">Masquer le classement</button>' : '') : `<div class="veil"><b>Le classement sera dévoilé à la fin de l’atelier</b><span>${sesSt() === 'running' ? 'Le podium apparaîtra quand le chrono arrivera à 00:00.' : 'Démarrez l’atelier, puis le podium apparaîtra à la fin.'}</span><button class="kbtn ghostbtn" id="b-peek">Voir quand même (écran non projeté)</button></div>`;
+  if ($('#b-peek')) $('#b-peek').onclick = () => { peek = true; podAnim = true; podKey = ''; render(); };
+  if ($('#b-hide')) $('#b-hide').onclick = () => { peek = false; render(); };
+  $('#podium').style.display = revealed ? '' : 'none';
+  $('#scoreboard').parentElement.style.display = revealed ? '' : 'none';
+  $('.prizes').style.display = '';
   // podium (ordre 2 - 1 - 3)
   const R = ranked(); const rankOf = new Map(R.map((s, i) => [s.sid, i + 1]));
   const top = R.slice(0, 3);
