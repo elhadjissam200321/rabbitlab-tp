@@ -1238,7 +1238,7 @@ function toggleHelp() {
   for (const b of $$('[data-help]')) b.outerHTML = helpBtn();
   for (const b of $$('[data-help]')) b.onclick = toggleHelp;
 }
-const LV_COLOR = ['', '#7c4dff', '#ff8a00', '#1e88e5', '#e0a800'];
+const LV_COLOR = ['', '#002060', '#2e8fb8', '#14b03d', '#bf0000'];
 function pathSVG(vertical) {
   const nodes = EX.map((e, i) => ({ e, i }));
   const N = nodes.length;
@@ -1316,7 +1316,7 @@ function renderTrack(tab) {
         <div class="rl-jhead"><h1>Vous avez fait <em>${String(pct).replace('.', ',')} %</em> du parcours. <span>${pct === 100 ? 'Parcours terminé ! 🏆' : pct ? 'Continuez comme ça ! 🚀' : 'C’est parti ! 🚀'}</span></h1>
           <div class="rl-pbar"><i style="width:${pct}%"></i></div></div>
         <div class="rl-path">${pathSVG(vertical)}</div>
-        <div class="rl-legend"><span><i class="d done"></i>Terminée</span><span><i class="d cur"></i>À faire</span><span><i class="d lock"></i>Verrouillée</span><span><b style="color:#e0a800">★</b> Bonus</span><span class="sep">Fais les parties dans l’ordre que tu veux. La dernière s’ouvre après ${FINAL_MIN} parties réussies.</span></div>
+        <div class="rl-legend"><span><i class="d done"></i>Terminée</span><span><i class="d cur"></i>À faire</span><span><i class="d lock"></i>Verrouillée</span><span><b style="color:#bf0000">★</b> Bonus</span><span class="sep">Fais les parties dans l’ordre que tu veux. La dernière s’ouvre après ${FINAL_MIN} parties réussies.</span></div>
       </section>
       <aside class="rl-side">
         <section class="rl-card rl-next">${next ? `<h3>${statusOf(next) === 'in_progress' ? 'Reprendre' : 'Prochaine partie'}</h3><a class="rl-nextlink" href="#/ex/${next.id}"><span class="n" style="background:${LV_COLOR[next.level]}">${next.num}</span><span><b>${esc(next.title)}</b><small>${pointsOf(next)} points · ≈ ${next.minutes} min</small></span><span class="go">→</span></a>` : '<h3>Parcours terminé 🏆</h3><p class="rl-muted">Bravo ! Toutes les parties et tous les bonus sont réussis. Regardez votre place dans le classement.</p>'}</section>

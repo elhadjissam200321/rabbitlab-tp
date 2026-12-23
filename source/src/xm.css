@@ -149,7 +149,7 @@ body.action-show{background:var(--rl-bg)}
 .rl-jhead h1 em{font-style:normal;color:var(--rl-accent)}
 .rl-jhead h1 span{font-size:18px;color:#5b5d76;font-weight:700}
 .rl-pbar{height:12px;border-radius:99px;background:#eceef4;overflow:hidden}
-.rl-pbar i{display:block;height:100%;background:linear-gradient(90deg,#7c4dff,#ff8a00,#1e88e5,#e0a800);border-radius:99px;min-width:12px}
+.rl-pbar i{display:block;height:100%;background:linear-gradient(90deg,#002060,#2e8fb8,#14b03d);border-radius:99px;min-width:12px}
 .rl-path{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px 0}
 .rl-pathsvg{width:100%;height:auto;max-height:100%}
 .rl-pathsvg .pl{font:700 15px Poppins,system-ui,sans-serif;fill:#1f2140}
