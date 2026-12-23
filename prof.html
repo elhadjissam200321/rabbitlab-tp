@@ -285,7 +285,7 @@ function baseScore(s) { let t = 0; for (const [id, , , , pts] of PARTS) { const 
 function lastDone(s) { let m = 0; for (const k in s.parts || {}) m = Math.max(m, s.parts[k].d || 0); return m; }
 function elapsed(s) { const d = lastDone(s); const st = SESS && SESS.start ? SESS.start : s.started; return d && st ? d - st : Infinity; }
 function isPro(s) { return ['b1', 'b2', 'b3'].every(id => s.parts && s.parts[id] && s.parts[id].s === 'done'); }
-const STAFF = /-rmq\d{2}\s*$/i;
+const STAFF = /\s*-\s*test\s*$/i;
 const isStaff = (s) => !!s.excluded || STAFF.test(String(s.name || '')) || STAFF.test(String(s.origName || ''));
 const nm = (s) => String(s.name || 'Sans nom').replace(STAFF, '').trim() || 'Sans nom';
 function ranked() { return data.filter(s => !isStaff(s)).sort((a, b) => score(b) - score(a) || elapsed(a) - elapsed(b) || String(a.name).localeCompare(String(b.name))); }

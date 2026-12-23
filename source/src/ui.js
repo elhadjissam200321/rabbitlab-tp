@@ -1260,7 +1260,7 @@ function route() {
   if (h.startsWith('#/about')) return renderTrack('about');
   return renderTrack('overview');
 }
-const STAFF_RE = /-rmq\d{2}\s*$/i;
+const STAFF_RE = /\s*-\s*test\s*$/i;
 const isStaffName = () => STAFF_RE.test(S.name || '');
 const dispName = () => String(S.name || '').replace(STAFF_RE, '').trim();
 function siteHeader(sec) {
@@ -1335,7 +1335,7 @@ window.addEventListener('resize', () => { if (homeVertical !== null && $('#page-
 function rankHTML() {
   if (!ONLINE) return '<p class="rl-muted">Le classement en direct s’affiche dans la version en ligne de l’atelier.</p>';
   if (!rankData) return '<p class="rl-muted">Chargement du classement…</p>';
-  const staffNote = isStaffName() || (rankData.me && rankData.me.staff) ? '<p class="rl-muted"><b>Compte équipe</b> (nom terminé par -rmq26) : vous êtes hors concours et n’apparaissez pas dans le classement.</p>' : '';
+  const staffNote = isStaffName() || (rankData.me && rankData.me.staff) ? '<p class="rl-muted"><b>Compte équipe</b> (nom terminé par -test) : vous êtes hors concours et n’apparaissez pas dans le classement.</p>' : '';
   if (!rankData.total) return staffNote + '<p class="rl-muted">Personne n’a encore de points. À vous de jouer !</p>';
   const medal = r => r === 1 ? '🥇' : r === 2 ? '🥈' : r === 3 ? '🥉' : r;
   const me = rankData.me && !rankData.me.staff ? rankData.me : null;

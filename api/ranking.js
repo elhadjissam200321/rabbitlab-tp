@@ -6,7 +6,7 @@ const { configured, pipeline } = require('./_redis');
 const PTS = { p01: 100, p02: 100, p03: 100, p04: 100, p05: 100, p06: 100, b1: 100, b2: 100, b3: 100 };
 function score(s) { let t = 0; for (const id in PTS) { const p = (s.parts || {})[id]; if (p && p.s === 'done') t += Math.round(PTS[id] * Math.max(0.3, 1 - 0.1 * (p.f || 0) - 0.15 * (p.h || 0))); } return t; }
 function elapsed(s) { let m = 0; for (const k in s.parts || {}) m = Math.max(m, s.parts[k].d || 0); return m && s.started ? m - s.started : Infinity; }
-const STAFF = /-rmq\d{2}\s*$/i;
+const STAFF = /\s*-\s*test\s*$/i;
 function done(s) { return Object.values(s.parts || {}).filter(p => p && p.s === 'done').length; }
 
 module.exports = async (req, res) => {
