@@ -995,7 +995,7 @@ function openProfile() {
   ov.innerHTML = `<div class="modal narrow rl-profile" role="dialog" aria-label="Mon profil"><header><h2>Mon profil</h2><span class="spacer"></span><button class="btn ghost" data-close>Fermer</button></header><div class="body">
     <div class="pf-head"><span class="pf-av" style="background-image:url(&quot;${avatarURI((dispName() || '?').split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase())}&quot;)"></span>
       <div><div class="pf-name">${esc(dispName() || 'Étudiant')}</div><div class="pf-sub">${isStaffName() ? 'Équipe · hors concours' : 'Participant'}</div></div></div>
-    <div class="pf-grid"><div><span>Score</span><b>${totalScore()}</b><small>/ ${MAX_SCORE} pts</small></div><div><span>Classement</span><b id="pf-rank">${rankLine()}</b></div>
+    <div class="pf-grid"><div><span>Score</span><b>${totalScore()}</b><small>/ ${MAX_SCORE} pts</small></div><div><span>Classement</span><b class="pf-hidden">Dévoilé à la fin</b></div>
       <div><span>Parties réussies</span><b>${done.length}</b><small>/ ${EX.length}</small></div><div><span>Temps</span><b>${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}</b></div></div>
     <ul class="pf-parts">${EX.map(e => { const st = stOf(e); return `<li class="${st.status === 'done' ? 'ok' : ''}"><span>${e.bonus ? 'B' + e.num.slice(1) : e.num}</span>${esc(e.title.replace('Bonus · ', 'Bonus : '))}<em>${st.status === 'done' ? partScore(e) + ' pts' : isLocked(e) ? 'verrouillée' : st.status === 'in_progress' ? 'en cours' : '—'}</em></li>`; }).join('')}</ul>
     <details class="pf-edit"><summary>Changer de nom</summary><p class="pf-note">Votre progression est conservée. Le nom apparaît dans le classement.</p>
@@ -1013,7 +1013,6 @@ function openProfile() {
     const old = S.name; S.name = v; save(); track('nom', null, `Nom modifié : ${old} → ${v}`); scheduleSync(100);
     close(); toast('Nom enregistré.'); route();
   };
-  if (ONLINE) fetch('/api/ranking?sid=' + encodeURIComponent(S.sid || ''), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(d => { if (d) { rankData = d; const r = $('#pf-rank', ov); if (r) r.innerHTML = rankLine(); } }).catch(() => {});
 }
 function openAbout() {
   const ov = document.createElement('div'); ov.className = 'overlay';
@@ -1032,16 +1031,15 @@ function openAbout() {
 }
 function welcome() {
   const ov = document.createElement('div'); ov.className = 'overlay';
-  ov.innerHTML = `<div class="modal narrow" role="dialog" aria-label="Bienvenue"><header><h2>TP RabbitMQ : système distribué de gestion des commandes</h2></header><div class="body">
-    <p>Vous allez construire, pas à pas, le système de commandes d'une boutique : un <b>Order Producer</b>, un broker RabbitMQ et trois services consommateurs (<b>Payment</b>, <b>Inventory</b>, <b>Notification</b>).</p>
-    <p>6 parties de questions, une par thème du cours, puis 3 parties bonus pour gagner plus de points. Vous pouvez les faire dans l’ordre que vous voulez ; la dernière s’ouvre après 3 parties réussies.</p><p>Chaque partie rapporte des points ; les tests échoués et les indices en retirent. À égalité, le plus rapide l'emporte. <b>1<sup>re</sup> place : 1 mois de ChatGPT Plus</b> ; 2<sup>e</sup> et 3<sup>e</sup> places : coupon −50 %.</p>
-    <p class="note">L'exécution est simulée dans le navigateur : aucun broker réel, aucune connexion réseau. À la fin, vous obtenez un projet Java à tester sur un vrai RabbitMQ.</p>
-    ${ONLINE ? '<p class="note">Version en ligne : votre nom et votre progression (parties, tests, indices) sont transmis à l\'enseignant pour le suivi de l\'atelier.</p>' : ''}
-    <label class="f" for="w-name">Nom et prénom (obligatoire, apparaît dans le rapport)</label><input class="f" id="w-name" autocomplete="name" placeholder="ex. : Amina El Idrissi">
-  </div><footer><button class="btn primary" id="w-go">Commencer le TP</button></footer></div>`;
+  ov.innerHTML = `<div class="modal narrow rl-welcome" role="dialog" aria-label="Bienvenue"><div class="body">
+    <img class="wl-logo" alt="" src="${LOGO_URI}"><h2>TP RabbitLab</h2>
+    <p>Des questions courtes sur RabbitMQ, pour gagner un maximum de points.</p>
+    <label class="f" for="w-name">Votre nom et prénom</label><input class="f" id="w-name" autocomplete="name" placeholder="ex. : Amina El Idrissi" aria-describedby="w-err"><div id="w-err" class="wl-err" aria-live="polite"></div>
+    <button class="btn primary wl-go" id="w-go">Commencer</button>
+  </div></div>`;
   document.body.appendChild(ov);
-  const go = () => { const n = $('#w-name', ov).value.trim().slice(0, 80); if (n.length < 3) { $('#w-name', ov).focus(); $('#w-name', ov).style.borderColor = '#d93025'; toast('Indiquez votre nom et prénom.'); return; } S.name = n; S.started = Date.now(); save(); ov.remove(); updName(); track('début', null, 'Atelier commencé'); };
-  $('#w-go', ov).onclick = go; $('#w-name', ov).addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  const go = () => { const n = $('#w-name', ov).value.trim().slice(0, 80); if (n.length < 3) { $('#w-name', ov).focus(); $('#w-name', ov).style.borderColor = '#d93025'; $('#w-err', ov).textContent = 'Indiquez votre nom et prénom (3 caractères minimum).'; return; } S.name = n; S.started = Date.now(); save(); ov.remove(); updName(); track('début', null, 'Atelier commencé'); };
+  $('#w-go', ov).onclick = go; $('#w-name', ov).addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); }); $('#w-name', ov).addEventListener('input', () => { $('#w-err', ov).textContent = ''; $('#w-name', ov).style.borderColor = ''; });
   setTimeout(() => $('#w-name', ov).focus(), 50);
 }
 function updName() { if (location.hash.startsWith('#/edit')) return; route(); }
@@ -1322,11 +1320,10 @@ function renderTrack(tab) {
       </section>
       <aside class="rl-side">
         <section class="rl-card rl-next">${next ? `<h3>${statusOf(next) === 'in_progress' ? 'Reprendre' : 'Prochaine partie'}</h3><a class="rl-nextlink" href="#/ex/${next.id}"><span class="n" style="background:${LV_COLOR[next.level]}">${next.num}</span><span><b>${esc(next.title)}</b><small>${pointsOf(next)} points · ≈ ${next.minutes} min</small></span><span class="go">→</span></a>` : '<h3>Parcours terminé 🏆</h3><p class="rl-muted">Bravo ! Toutes les parties et tous les bonus sont réussis. Regardez votre place dans le classement.</p>'}</section>
-        <section class="rl-card"><h3>Classement <span class="live">${ONLINE ? '● en direct' : ''}</span></h3><div id="rank-body">${rankHTML()}</div></section>
         <section class="rl-card rl-prize"><h3>Récompenses</h3>
           <div class="pz p1"><span class="ic">🥇</span><span><b>1<sup>re</sup> place</b><small>1 mois de ChatGPT Plus</small></span></div>
           <div class="pz"><span class="ic">🥈🥉</span><span><b>2<sup>e</sup> et 3<sup>e</sup> places</b><small>Coupon −50 % sur ChatGPT Plus</small></span></div>
-          <p class="rl-muted">Votre score : <b>${totalScore()}</b> / ${MAX_SCORE}. Chaque test échoué et chaque indice retirent des points.</p></section>
+          <p class="rl-muted">Votre score : <b>${totalScore()}</b> / ${MAX_SCORE}. Chaque erreur et chaque indice retirent des points. Le classement sera dévoilé à la fin de l’atelier.</p></section>
       </aside></div>`;
   } else {
     main = `<section class="about-section pb-48 md:pb-64"><div class="lg-container"><div class="inner flex-col md:flex-row">
