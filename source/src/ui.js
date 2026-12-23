@@ -326,9 +326,14 @@ function renderPanel() {
 }
 function renderHints() {
   const ex = cur(), st = stOf(ex), box = $('#hintbox'); if (!box) return;
-  box.innerHTML = ex.hints.map((h, i) => i < st.hints
-    ? `<details class="c-details rl-hint" open><summary><strong>Indice ${i + 1}</strong></summary><p>${esc(h)}</p></details>`
-    : i === st.hints ? `<p><button type="button" class="btn-secondary btn-s" id="hint-more">Afficher l'indice ${i + 1}</button></p>` : '').join('');
+  const n = (ex.hints || []).length, used = Math.min(st.hints || 0, n);
+  const bulb = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.8V16h5v-.3c0-.7.4-1.4 1-1.8A6 6 0 0 0 12 3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const lock = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>';
+  box.innerHTML = `<div class="rl-hints"><div class="rl-hints-head"><span>${used}/${n} indice${n > 1 ? 's' : ''} utilisé${used > 1 ? 's' : ''}</span><span class="cost">−15 % des points par indice</span></div>`
+    + ex.hints.map((h, i) => i < used
+      ? `<div class="rl-hcard open"><span class="ic">${bulb}</span><div><b>Indice ${i + 1}</b><p>${esc(h)}</p></div></div>`
+      : i === used ? `<button type="button" class="rl-hcard next" id="hint-more"><span class="ic">${bulb}</span><div><b>Afficher l’indice ${i + 1}</b><p>Coûte 15 % des points de cette partie.</p></div><span class="go">Voir</span></button>`
+      : `<div class="rl-hcard locked"><span class="ic">${lock}</span><div><b>Indice ${i + 1}</b><p>Disponible après l’indice ${i}.</p></div></div>`).join('') + '</div>';
   if ($('#hint-more')) $('#hint-more').onclick = showHint;
 }
 function renderTests() {
@@ -1279,7 +1284,7 @@ function pathSVG(vertical) {
     const vl = wrap((e.bonus ? '★ ' : e.num + ' · ') + e.title.replace('Bonus · ', 'Bonus : '), 24);
     const label = vertical ? vl.map((l, k) => `<text class="pl${s === 'locked' ? ' dim' : ''}" x="${x + 44}" y="${y + 5 + (k - (vl.length - 1) / 2) * 18}">${esc(l)}</text>`).join('')
       : lab.map((l, k) => `<text class="pl${s === 'locked' ? ' dim' : ''}" x="${x}" y="${y + 50 + k * 18}" text-anchor="middle">${esc(l)}</text>`).join('');
-    dots += `<a href="#/ex/${e.id}" class="rl-node${s === 'locked' ? ' locked' : ''}"><title>Partie ${e.num} · ${esc(e.title)} — ${STATUS_FR[s]}</title>${cur ? `<circle class="pulse" cx="${x}" cy="${y}" r="30" fill="none" stroke="${col}" stroke-width="3"/>` : ''}<circle cx="${x}" cy="${y}" r="${cur ? 26 : 22}" fill="${fill}" stroke="${stroke}" stroke-width="${cur ? 5 : 4}"/>${inner}${label}</a>`;
+    dots += `<a href="#/ex/${e.id}" class="rl-node${s === 'locked' ? ' locked' : ''}" data-node="${e.id}" aria-label="Partie ${e.num} · ${esc(e.title)} — ${STATUS_FR[s]}">${cur ? `<circle class="pulse" cx="${x}" cy="${y}" r="30" fill="none" stroke="${col}" stroke-width="3"/>` : ''}<circle cx="${x}" cy="${y}" r="${cur ? 26 : 22}" fill="${fill}" stroke="${stroke}" stroke-width="${cur ? 5 : 4}"/>${inner}${label}</a>`;
   });
   return `<svg viewBox="0 0 ${W} ${H}" class="rl-pathsvg${vertical ? ' v' : ''}" role="img" aria-label="Parcours de l’atelier">${lines}${dots}</svg>`;
 }
@@ -1350,7 +1355,27 @@ function renderTrack(tab) {
   if ($('#expand-btn')) $('#expand-btn').onclick = () => { const x = $('#expander'); x.classList.toggle('compressed'); $('#expand-btn').textContent = x.classList.contains('compressed') ? 'Lire la suite sur RabbitMQ' : 'Réduire'; };
   bindSite(); window.scrollTo(0, 0);
 }
+function nodeTip(e) {
+  const st = stOf(e), s = statusOf(e), n = e.questions ? e.questions.length : 0;
+  const ok = st.results ? st.results.filter(x => x.ok).length : 0;
+  const chosen = st.answers ? Object.keys(st.answers).filter(k => { const v = st.answers[k]; return Array.isArray(v) ? v.length : v !== undefined && v !== null && v !== ''; }).length : 0;
+  const done = s === 'completed';
+  const pct = done ? 100 : n ? Math.round(100 * (st.results ? ok : chosen) / n) : 0;
+  const label = done ? `Réussie · ${partScore(e)} / ${pointsOf(e)} pts` : s === 'locked' ? `Verrouillée · s’ouvre après ${FINAL_MIN} parties réussies` : st.results ? `${ok}/${n} bonnes réponses` : chosen ? `${chosen}/${n} réponses choisies` : 'Pas encore commencée';
+  const extra = (st.fails || st.hints) ? `<span class="tx">${st.fails || 0} erreur${(st.fails || 0) > 1 ? 's' : ''} · ${st.hints || 0} indice${(st.hints || 0) > 1 ? 's' : ''}</span>` : '';
+  return `<b>${e.bonus ? 'Bonus' : 'Partie ' + e.num} · ${esc(e.title.replace('Bonus · ', ''))}</b><div class="tbar ${done ? 'ok' : s === 'locked' ? 'lock' : ''}"><i style="width:${pct}%"></i></div><span class="tl">${label}</span>${extra}`;
+}
 function bindSite() {
+  let tip = $('#rl-tip');
+  if (!tip) { tip = document.createElement('div'); tip.id = 'rl-tip'; tip.setAttribute('role', 'tooltip'); document.body.appendChild(tip); }
+  tip.classList.remove('on');
+  const place = (el) => { const r = el.querySelector('circle:not(.pulse)').getBoundingClientRect(); tip.style.left = Math.min(innerWidth - tip.offsetWidth - 8, Math.max(8, r.left + r.width / 2 - tip.offsetWidth / 2)) + 'px'; const top = r.top - tip.offsetHeight - 10; tip.style.top = (top < 8 ? r.bottom + 10 : top) + 'px'; };
+  for (const a of $$('[data-node]')) {
+    const ex = EX.find(x => x.id === a.dataset.node); if (!ex) continue;
+    const show = () => { tip.innerHTML = nodeTip(ex); tip.classList.add('on'); place(a); };
+    a.addEventListener('mouseenter', show); a.addEventListener('focus', show);
+    a.addEventListener('mouseleave', () => tip.classList.remove('on')); a.addEventListener('blur', () => tip.classList.remove('on'));
+  }
   for (const b of $$('[data-profile]')) b.onclick = openProfile;
   for (const b of $$('[data-help]')) b.onclick = toggleHelp;
   for (const a of $$('a[data-deliv]')) a.onclick = (e) => { e.preventDefault(); if (EX.every(x => stOf(x).status === 'done')) openDeliverables(); else toast('Le projet final se débloque quand les 12 parties sont réussies.'); };
