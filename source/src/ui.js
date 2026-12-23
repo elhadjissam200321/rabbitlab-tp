@@ -981,6 +981,40 @@ function openDeliverables() {
   $('#d-report', ov).onclick = () => { download(`Rapport_TP_RabbitMQ_${tag}.html`, reportHTML(), 'text/html'); track('livrable', null, 'Rapport téléchargé'); };
 }
 const fmtDur = (ms) => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')}`; };
+function openProfile() {
+  const done = EX.filter(e => stOf(e).status === 'done');
+  const el = S.started ? Math.max(0, Date.now() - S.started) : 0;
+  const mm = Math.floor(el / 60000), ss = Math.floor(el / 1000) % 60;
+  const ov = document.createElement('div'); ov.className = 'overlay';
+  const rankLine = () => {
+    if (isStaffName()) return 'Compte équipe : hors concours';
+    if (!ONLINE) return 'Classement disponible en ligne';
+    const me = rankData && rankData.me && !rankData.me.staff ? rankData.me : null;
+    return me ? `<b>${me.rank}<sup>${me.rank === 1 ? 'er' : 'e'}</sup></b> sur ${rankData.total}` : 'Pas encore classé';
+  };
+  ov.innerHTML = `<div class="modal narrow rl-profile" role="dialog" aria-label="Mon profil"><header><h2>Mon profil</h2><span class="spacer"></span><button class="btn ghost" data-close>Fermer</button></header><div class="body">
+    <div class="pf-head"><span class="pf-av" style="background-image:url(&quot;${avatarURI((dispName() || '?').split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase())}&quot;)"></span>
+      <div><div class="pf-name">${esc(dispName() || 'Étudiant')}</div><div class="pf-sub">${isStaffName() ? 'Équipe · hors concours' : 'Participant'}</div></div></div>
+    <div class="pf-grid"><div><span>Score</span><b>${totalScore()}</b><small>/ ${MAX_SCORE} pts</small></div><div><span>Classement</span><b id="pf-rank">${rankLine()}</b></div>
+      <div><span>Parties réussies</span><b>${done.length}</b><small>/ ${EX.length}</small></div><div><span>Temps</span><b>${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}</b></div></div>
+    <ul class="pf-parts">${EX.map(e => { const st = stOf(e); return `<li class="${st.status === 'done' ? 'ok' : ''}"><span>${e.bonus ? 'B' + e.num.slice(1) : e.num}</span>${esc(e.title.replace('Bonus · ', 'Bonus : '))}<em>${st.status === 'done' ? partScore(e) + ' pts' : isLocked(e) ? 'verrouillée' : st.status === 'in_progress' ? 'en cours' : '—'}</em></li>`; }).join('')}</ul>
+    <details class="pf-edit"><summary>Changer de nom</summary><p class="pf-note">Votre progression est conservée. Le nom apparaît dans le classement.</p>
+      <div class="pf-row"><input id="pf-name" value="${esc(S.name || '')}" maxlength="60" aria-describedby="pf-err"><button class="btn" id="pf-save">Enregistrer</button></div><div id="pf-err" class="pf-err" aria-live="polite"></div></details>
+  </div></div>`;
+  document.body.appendChild(ov);
+  const close = () => ov.remove();
+  $('[data-close]', ov).onclick = close; ov.addEventListener('click', (e) => { if (e.target === ov) close(); });
+  document.addEventListener('keydown', function esc1(e) { if (e.key === 'Escape') { close(); document.removeEventListener('keydown', esc1); } });
+  const inp = $('#pf-name', ov), err = $('#pf-err', ov);
+  inp.oninput = () => { err.textContent = ''; };
+  $('#pf-save', ov).onclick = () => {
+    const v = inp.value.trim().replace(/\s+/g, ' ');
+    if (v.replace(STAFF_RE, '').trim().length < 3) { err.textContent = 'Entrez au moins 3 caractères.'; inp.focus(); return; }
+    const old = S.name; S.name = v; save(); track('nom', null, `Nom modifié : ${old} → ${v}`); scheduleSync(100);
+    close(); toast('Nom enregistré.'); route();
+  };
+  if (ONLINE) fetch('/api/ranking?sid=' + encodeURIComponent(S.sid || ''), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(d => { if (d) { rankData = d; const r = $('#pf-rank', ov); if (r) r.innerHTML = rankLine(); } }).catch(() => {});
+}
 function openAbout() {
   const ov = document.createElement('div'); ov.className = 'overlay';
   ov.innerHTML = `<div class="modal narrow"><header><h2>Le simulateur</h2><span class="spacer"></span><button class="btn ghost" data-close>Fermer</button></header><div class="body">
@@ -1195,7 +1229,7 @@ function siteHeader(sec) {
       <span class="rl-stat" title="Parties validées">${n}/${MANDATORY.length}</span><span class="rl-stat" title="Score">★ <strong>${totalScore()}</strong></span>
       <span class="rl-stat">⏱ <strong id="st-time">00:00</strong></span>
       ${helpBtn()}
-      <div class="c-avatar" style="background-image:url(&quot;${avatarURI(ini)}&quot;)" title="${esc(dispName() || 'Étudiant')}${isStaffName() ? ' · équipe (hors concours)' : ''}"></div>
+      <button type="button" class="c-avatar rl-avatar" data-profile style="background-image:url(&quot;${avatarURI(ini)}&quot;)" title="Mon profil" aria-label="Mon profil : ${esc(dispName() || 'Étudiant')}"></button>
     </div></div></header>`;
 }
 function helpBtn() { return `<button type="button" class="rl-help${S.help ? ' on' : ''}" data-help title="${S.help ? 'Cliquez pour annuler la demande' : 'Prévenir l’équipe : quelqu’un viendra vous aider'}">✋ <span class="lg">${S.help ? 'Aide demandée · annuler' : 'J’ai besoin d’aide'}</span><span class="sm">${S.help ? 'Annuler' : 'Aide'}</span></button>`; }
@@ -1320,6 +1354,7 @@ function renderTrack(tab) {
   bindSite(); window.scrollTo(0, 0);
 }
 function bindSite() {
+  for (const b of $$('[data-profile]')) b.onclick = openProfile;
   for (const b of $$('[data-help]')) b.onclick = toggleHelp;
   for (const a of $$('a[data-deliv]')) a.onclick = (e) => { e.preventDefault(); if (EX.every(x => stOf(x).status === 'done')) openDeliverables(); else toast('Le projet final se débloque quand les 12 parties sont réussies.'); };
   if ($('#h-deliv')) $('#h-deliv').onclick = openDeliverables;
