@@ -302,3 +302,4 @@ html,body,.rl-pview,#view,.--tab-panel,.rl-side,.tablewrap{scrollbar-width:thin;
 .gate-sm{font-size:13px}
 .rl-stat.rl-late{color:#bf0000!important;font-weight:700}
 @media (prefers-reduced-motion:reduce){#rl-gate,.gate-box,.gate-flag,.gate-wait i{animation:none!important}}
+@media (max-width:640px){.rl-user .rl-stat.rl-time{display:inline-flex!important;gap:3px;font-size:13px;white-space:nowrap}}

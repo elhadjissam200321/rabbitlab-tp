@@ -1272,7 +1272,7 @@ function siteHeader(sec) {
     <nav class="rl-nav" role="navigation">${nav.map(([k, l, href]) => `<a class="${k === sec ? 'on' : ''}" href="${href}">${l}</a>`).join('')}</nav>
     <div class="rl-user">
       <span class="rl-stat" title="Parties validées">${n}/${MANDATORY.length}</span><span class="rl-stat" title="Score">★ <strong>${totalScore()}</strong></span>
-      <span class="rl-stat">⏱ <strong id="st-time">00:00</strong></span>
+      <span class="rl-stat rl-time">⏱ <strong id="st-time">00:00</strong></span>
       ${helpBtn()}
       <button type="button" class="c-avatar rl-avatar" data-profile style="background-image:url(&quot;${avatarURI(ini)}&quot;)" title="Mon profil" aria-label="Mon profil : ${esc(dispName() || 'Étudiant')}"></button>
     </div></div></header>`;
