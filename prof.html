@@ -201,7 +201,7 @@ tr:hover td{background:#eef3f8!important;cursor:pointer}tr.needhelp td{backgroun
 .num{text-align:right;font-variant-numeric:tabular-nums}.last{color:var(--muted);max-width:320px;overflow:hidden;text-overflow:ellipsis}.empty{padding:30px;text-align:center;color:var(--muted)}
 .drawer{position:fixed;inset:0 0 0 auto;width:min(620px,100%);background:#fff;color:var(--ink);z-index:20;display:flex;flex-direction:column;transform:translateX(105%);transition:transform .28s cubic-bezier(.2,.8,.2,1);box-shadow:-10px 0 40px rgba(0,0,0,.25)}
 .drawer.open{transform:none}
-.drawer header{background:var(--k);color:#fff;padding:16px 20px;display:flex;align-items:center;gap:10px}.drawer header h3{margin:0;font-size:18px;font-weight:700;flex:1}
+.drawer header{background:#23373b;color:#fff;padding:16px 20px;display:flex;align-items:center;gap:10px}.drawer header h3{margin:0;font-size:18px;font-weight:700;flex:1}
 .drawer header .btn{background:#fff;color:var(--ink);border:0;border-radius:6px;padding:7px 12px;font-weight:800;cursor:pointer}
 .drawer .body{padding:16px 20px;overflow:auto}
 .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;margin-bottom:18px}
@@ -243,6 +243,23 @@ tr:hover td{background:#eef3f8!important;cursor:pointer}tr.needhelp td{backgroun
 .confetti{position:fixed;inset:0;pointer-events:none;z-index:50;overflow:hidden}
 .confetti i{position:absolute;top:-20px;width:9px;height:14px;border-radius:2px;animation:fall linear forwards}
 @keyframes fall{to{top:105%;transform:translateX(40px) rotate(720deg)}}
+
+.session .srow{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap}.session .srow label{font-weight:600;font-size:13px;color:#4a5a5e;align-self:center}
+.session .scol{display:flex;flex-direction:column;gap:8px;align-items:flex-end}
+.durf{display:inline-flex;flex-direction:column}.durf input{width:110px;font:inherit;font-size:15px;font-weight:600;border:2px solid #d6dce3;border-radius:6px;padding:7px 10px;font-variant-numeric:tabular-nums}
+.durf input:focus{outline:0;border-color:#002060}.durf input.bad{border-color:#bf0000}
+.derr{color:#bf0000;font-size:11.5px;min-height:14px;max-width:180px}
+.kbtn.sm{padding:6px 10px;font-size:12px}
+.chrono.paused{color:#6b7a80}
+.hgroup{display:inline-flex;gap:2px}.helpdone{border:0;background:rgba(255,255,255,.85);color:#14b03d;font-weight:700;border-radius:6px;padding:0 10px;cursor:pointer;font-size:15px}.helpdone:hover{background:#fff}
+.dh{font-size:15px;margin:0 0 8px}
+.manage{border:1px solid #e4e8ee;border-radius:8px;padding:12px;margin-bottom:18px;display:flex;flex-direction:column;gap:10px;background:#fafbfc}
+.mrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.mrow label{width:90px;font-size:13px;font-weight:600;color:#4a5a5e}
+.mrow input{flex:1;min-width:120px;font:inherit;font-size:14px;border:2px solid #d6dce3;border-radius:6px;padding:7px 10px}.mrow input:focus{outline:0;border-color:#002060}
+.mrow.btns{gap:6px}.mnote{font-size:12px;color:#6b7a80}.mnote.inl{flex-basis:100%;padding-left:98px}
+.kbtn.helpok{background:#14b03d;color:#fff}
+.mmsg{font-size:13px;min-height:18px}.mmsg.ok{color:#0f8a30}.mmsg.bad{color:#bf0000}
+@media (max-width:640px){.session .scol{align-items:stretch}.mnote.inl{padding-left:0}.mrow label{width:100%}}
 @media (max-width:1050px){.board{grid-template-columns:1fr}.pills{margin:0}}
 @media (max-width:640px){.kbar{position:static}.kbtn{white-space:nowrap;padding:6px 10px;font-size:12px}.acts{width:100%;overflow-x:auto}.pill{padding:4px 10px;font-size:12px}.pill b{font-size:15px}.kbar .in{padding:10px 14px;gap:10px}.brand .tagline{display:none}.acts .live{display:none}main{padding:16px 12px 60px}
   .ktitle{font-size:22px}.kpod{gap:6px;min-height:270px}.col{width:31%}.col .plate{min-width:0;padding:6px 8px}.col .plate b{font-size:14px}.col .plate span{display:none}
@@ -263,12 +280,13 @@ const PARTS = [
   ['b1', 'B1', 'Bonus · Prefetch', 4, 100], ['b2', 'B2', 'Bonus · Publisher confirms', 4, 100], ['b3', 'B3', 'Bonus · Retry et DLQ', 4, 100]];
 const LEVELS = { 1: 'Découverte', 2: 'Compréhension', 3: 'Pratique', 4: 'Expert' };
 const MAX = PARTS.reduce((a, p) => a + p[4], 0);
-function score(s) { let t = 0; for (const [id, , , , pts] of PARTS) { const p = (s.parts || {})[id]; if (p && p.s === 'done') t += Math.round(pts * Math.max(0.3, 1 - 0.1 * (p.f || 0) - 0.15 * (p.h || 0))); } return t; }
+function score(s) { return Math.max(0, baseScore(s) + (Number(s.adj) || 0)); }
+function baseScore(s) { let t = 0; for (const [id, , , , pts] of PARTS) { const p = (s.parts || {})[id]; if (p && p.s === 'done') t += Math.round(pts * Math.max(0.3, 1 - 0.1 * (p.f || 0) - 0.15 * (p.h || 0))); } return t; }
 function lastDone(s) { let m = 0; for (const k in s.parts || {}) m = Math.max(m, s.parts[k].d || 0); return m; }
 function elapsed(s) { const d = lastDone(s); const st = SESS && SESS.start ? SESS.start : s.started; return d && st ? d - st : Infinity; }
 function isPro(s) { return ['b1', 'b2', 'b3'].every(id => s.parts && s.parts[id] && s.parts[id].s === 'done'); }
 const STAFF = /-rmq\d{2}\s*$/i;
-const isStaff = (s) => STAFF.test(String(s.name || ''));
+const isStaff = (s) => !!s.excluded || STAFF.test(String(s.name || '')) || STAFF.test(String(s.origName || ''));
 const nm = (s) => String(s.name || 'Sans nom').replace(STAFF, '').trim() || 'Sans nom';
 function ranked() { return data.filter(s => !isStaff(s)).sort((a, b) => score(b) - score(a) || elapsed(a) - elapsed(b) || String(a.name).localeCompare(String(b.name))); }
 const PN = Object.fromEntries(PARTS.map(p => [p[0], p]));
@@ -308,31 +326,54 @@ function loginView(msg) {
 function onData(j) { data = j.students || []; serverNow = j.now || Date.now(); skew = serverNow - Date.now(); lastOk = Date.now(); lastErr = ''; }
 
 let SESS = null, sesSkew2 = 0, peek = false, sesPrevState = null;
-async function sessionApi(action, minutes) {
-  const r = await fetch('/api/session', action ? { method: 'POST', headers: { 'x-prof-key': KEY, 'content-type': 'application/json' }, body: JSON.stringify({ action, minutes }), cache: 'no-store' } : { cache: 'no-store' });
+async function sessionApi(action, seconds) {
+  const r = await fetch('/api/session', action ? { method: 'POST', headers: { 'x-prof-key': KEY, 'content-type': 'application/json' }, body: JSON.stringify({ action, seconds }), cache: 'no-store' } : { cache: 'no-store' });
   const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
   SESS = j; sesSkew2 = j.now - Date.now(); return j;
 }
-function sesSt() { if (!SESS) return 'waiting'; if (SESS.state === 'waiting') return 'waiting'; return Date.now() + sesSkew2 >= SESS.end ? 'ended' : 'running'; }
-const mmss = (ms) => { const t = Math.max(0, Math.ceil(ms / 1000)); return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
+function sesSt() { if (!SESS) return 'waiting'; if (SESS.state === 'waiting' || SESS.state === 'paused') return SESS.state; return Date.now() + sesSkew2 >= SESS.end ? 'ended' : 'running'; }
+const mmss = (ms) => { const t = Math.max(0, Math.ceil(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, x = t % 60; return (h ? h + ':' + String(m).padStart(2, '0') : String(m).padStart(2, '0')) + ':' + String(x).padStart(2, '0'); };
+// « 5 » = 5 min · « 5:00 » = 5 min · « 1:30 » = 1 min 30 s · « 1:00:00 » = 1 h · « 90s » = 90 s
+function parseDur(txt) {
+  const v = String(txt || '').trim().toLowerCase().replace(',', '.').replace(/\s+/g, '');
+  if (!v) return 0;
+  let m;
+  if ((m = v.match(/^(\d+(?:\.\d+)?)(min|m)?$/))) return Math.round(parseFloat(m[1]) * 60);
+  if ((m = v.match(/^(\d+)s$/))) return Number(m[1]);
+  if ((m = v.match(/^(\d+)h(\d{1,2})?$/))) return Number(m[1]) * 3600 + Number(m[2] || 0) * 60;
+  if ((m = v.match(/^(\d+):([0-5]\d)$/))) return Number(m[1]) * 60 + Number(m[2]);
+  if ((m = v.match(/^(\d+):([0-5]\d):([0-5]\d)$/))) return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]);
+  return 0;
+}
+const durTxt = (sec) => { const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, x = sec % 60; return [h ? h + ' h' : '', m ? m + ' min' : '', x ? x + ' s' : ''].filter(Boolean).join(' ') || '0 s'; };
+function durField(id, ph, val) { return `<span class="durf"><input id="${id}" value="${val || ''}" placeholder="${ph}" inputmode="text" autocomplete="off" aria-describedby="${id}-e"><small id="${id}-e" class="derr" aria-live="polite"></small></span>`; }
 function renderSession() {
   const box = $('#session'); if (!box) return;
   const st = sesSt(), nst = data.filter(x => !isStaff(x)).length;
-  if (st !== sesPrevState) { if (st === 'ended' && sesPrevState === 'running') { podAnim = true; podKey = ''; confetti(); } sesPrevState = st; box.dataset.k = ''; render(); return; }
-  if (st === 'running') { const left = SESS.end - (Date.now() + sesSkew2); const c = $('#chrono'); if (c) { c.textContent = mmss(left); c.classList.toggle('late', left < 5 * 60000); } const bar = $('#chronobar'); if (bar) bar.style.width = (100 * left / (SESS.end - SESS.start)) + '%'; }
+  if (st !== sesPrevState) { if (st === 'ended' && (sesPrevState === 'running' || sesPrevState === 'paused')) { podAnim = true; podKey = ''; confetti(); } sesPrevState = st; box.dataset.k = ''; render(); }
+  const left = st === 'paused' ? SESS.left : st === 'running' ? SESS.end - (Date.now() + sesSkew2) : 0;
+  const c = $('#chrono'); if (c) { c.textContent = mmss(left); c.classList.toggle('late', st === 'running' && left < 5 * 60000); }
+  const bar = $('#chronobar'); if (bar && SESS && SESS.total) bar.style.width = Math.min(100, 100 * left / SESS.total) + '%';
   if (box.dataset.k === st) return; box.dataset.k = st;
   box.className = 'session ' + st;
+  const addRow = (label) => `<div class="srow">${durField('s-add', 'ex. 5:00')}<button class="kbtn" id="s-addb">${label}</button><button class="kbtn ghostbtn sm" id="s-subb" title="Retirer ce temps">− retirer</button></div>`;
   box.innerHTML = st === 'waiting'
     ? `<div class="sx"><b>L’atelier n’a pas commencé</b><span>${nst} participant${nst > 1 ? 's' : ''} connecté${nst > 1 ? 's' : ''}. Les étudiants attendent votre signal.</span></div>
-       <label class="dur">Durée <select id="s-min">${[15, 20, 30, 40, 45, 60].map(m => `<option value="${m}"${m === 30 ? ' selected' : ''}>${m} min</option>`).join('')}</select></label>
-       <button class="kbtn go" id="s-start">Démarrer l’atelier</button>`
-    : st === 'running'
-    ? `<div class="sx"><b>Atelier en cours</b><span>Temps restant</span></div><div class="chrono" id="chrono">--:--</div><div class="cbar"><i id="chronobar"></i></div><button class="kbtn" id="s-stop">Terminer maintenant</button>`
-    : `<div class="sx"><b>Atelier terminé</b><span>Les réponses sont fermées. Le classement est dévoilé.</span></div><button class="kbtn" id="s-reset">Nouvelle séance</button>`;
-  const act = async (a, m) => { try { await sessionApi(a, m); renderSession(); } catch (e) { alert('Échec : ' + e.message); } };
-  if ($('#s-start')) $('#s-start').onclick = () => { const m = Number($('#s-min').value) || 30; if (confirm(`Démarrer l’atelier pour ${m} minutes ? Le chrono démarre pour tous les étudiants.`)) act('start', m); };
-  if ($('#s-stop')) $('#s-stop').onclick = () => { if (confirm('Arrêter l’atelier maintenant ? Les réponses seront fermées.')) act('stop'); };
-  if ($('#s-reset')) $('#s-reset').onclick = () => { if (confirm('Préparer une nouvelle séance ? Le chrono revient à « en attente ». (Les données des étudiants ne sont pas effacées.)')) { peek = false; act('reset'); } };
+       <div class="srow"><label for="s-dur">Durée</label>${durField('s-dur', '30:00', '30:00')}<button class="kbtn go" id="s-start">Démarrer l’atelier</button></div>`
+    : st === 'running' || st === 'paused'
+    ? `<div class="sx"><b>${st === 'paused' ? 'Atelier en pause' : 'Atelier en cours'}</b><span>${st === 'paused' ? 'Les étudiants voient un écran de pause' : 'Temps restant'}</span></div><div class="chrono${st === 'paused' ? ' paused' : ''}" id="chrono">--:--</div><div class="cbar"><i id="chronobar"></i></div>
+       <div class="scol">${addRow('+ Ajouter')}<div class="srow"><button class="kbtn" id="s-pause">${st === 'paused' ? '▶ Reprendre' : '⏸ Pause'}</button><button class="kbtn danger" id="s-stop">Terminer maintenant</button></div></div>`
+    : `<div class="sx"><b>Atelier terminé</b><span>Les réponses sont fermées. Le classement est dévoilé.</span></div>
+       <div class="scol"><div class="srow">${durField('s-add', 'ex. 5:00')}<button class="kbtn" id="s-addb">Rouvrir avec ce temps</button></div><div class="srow"><button class="kbtn ghostbtn" id="s-reset">Nouvelle séance</button></div></div>`;
+  const act = async (a, sec) => { try { await sessionApi(a, sec); box.dataset.k = ''; renderSession(); render(); } catch (e) { alert('Échec : ' + e.message); } };
+  const read = (id) => { const inp = $('#' + id), err = $('#' + id + '-e'); const n = parseDur(inp.value); if (!n || n < 5 || n > 4 * 3600) { err.textContent = 'Format : 5, 5:00, 1:30 ou 1:00:00'; inp.classList.add('bad'); inp.focus(); return 0; } return n; };
+  for (const inp of box.querySelectorAll('.durf input')) { inp.oninput = () => { inp.classList.remove('bad'); $('#' + inp.id + '-e').textContent = ''; }; inp.onkeydown = (e) => { if (e.key === 'Enter') { const b = inp.id === 's-dur' ? $('#s-start') : $('#s-addb'); if (b) b.click(); } }; }
+  if ($('#s-start')) $('#s-start').onclick = () => { const n = read('s-dur'); if (n && confirm(`Démarrer l’atelier pour ${durTxt(n)} ? Le chrono démarre pour tous les étudiants.`)) act('start', n); };
+  if ($('#s-addb')) $('#s-addb').onclick = () => { const n = read('s-add'); if (!n) return; if (st === 'ended' && !confirm(`Rouvrir l’atelier pour ${durTxt(n)} ? Les étudiants pourront de nouveau répondre et le classement sera masqué.`)) return; act('add', n); };
+  if ($('#s-subb')) $('#s-subb').onclick = () => { const n = read('s-add'); if (n && confirm(`Retirer ${durTxt(n)} du temps restant ?`)) act('sub', n); };
+  if ($('#s-pause')) $('#s-pause').onclick = () => act(st === 'paused' ? 'resume' : 'pause');
+  if ($('#s-stop')) $('#s-stop').onclick = () => { if (confirm('Terminer l’atelier maintenant ? Les réponses seront fermées et le classement dévoilé.')) act('stop'); };
+  if ($('#s-reset')) $('#s-reset').onclick = () => { if (confirm('Préparer une nouvelle séance ? Le chrono revient à « en attente ». Les données des étudiants restent (utilisez « Effacer les données » pour repartir de zéro).')) { peek = false; act('reset'); } };
   renderSession();
 }
 function confetti() {
@@ -398,7 +439,7 @@ function render() {
   $('#kpis').innerHTML = [[nst, 'participants'], [on, 'en ligne'], [fin, 'ont tout fini'], [helpers.length, 'aide', helpers.length ? 'bad' : ''], [strug, 'en difficulté', strug ? 'warn' : '']]
     .map(([v, l, c]) => `<span class="pill ${c || ''}"><b>${v}</b>${l}</span>`).join('');
   document.title = (helpers.length ? `(${helpers.length}) ` : '') + 'Suivi · TP RabbitLab';
-  $('#banner').innerHTML = (helpers.length ? `<div class="helpbar"><b>${helpers.length} demande${helpers.length > 1 ? 's' : ''} d'aide</b>${helpers.map(s => `<button class="helpme" data-sid="${esc(s.sid)}">${esc(nm(s))} <span>${PN[s.help.part] ? 'partie ' + PN[s.help.part][1] : 'accueil'} · ${ago(s.help.t)}</span></button>`).join('')}</div>` : '') + (n ? '' : `<div class="empty-stage">En attente des participants… Ils apparaissent ici dès qu'ils saisissent leur nom sur <b>rabbitlab-tp.vercel.app</b>.</div>`);
+  $('#banner').innerHTML = (helpers.length ? `<div class="helpbar"><b>${helpers.length} demande${helpers.length > 1 ? 's' : ''} d'aide</b>${helpers.map(s => `<span class="hgroup"><button class="helpme" data-sid="${esc(s.sid)}">${esc(nm(s))} <span>${PN[s.help.part] ? 'partie ' + PN[s.help.part][1] : 'accueil'} · ${ago(s.help.t)}</span></button><button class="helpdone" data-done="${esc(s.sid)}" title="Marquer comme traitée">✓</button></span>`).join('')}</div>` : '') + (n ? '' : `<div class="empty-stage">En attente des participants… Ils apparaissent ici dès qu'ils saisissent leur nom sur <b>rabbitlab-tp.vercel.app</b>.</div>`);
   const revealed = sesSt() === 'ended' || peek;
   $('#hiddenrank').innerHTML = revealed ? (sesSt() !== 'ended' ? '<button class="kbtn ghostbtn" id="b-hide">Masquer le classement</button>' : '') : `<div class="veil"><b>Le classement sera dévoilé à la fin de l’atelier</b><span>${sesSt() === 'running' ? 'Le podium apparaîtra quand le chrono arrivera à 00:00.' : 'Démarrez l’atelier, puis le podium apparaîtra à la fin.'}</span><button class="kbtn ghostbtn" id="b-peek">Voir quand même (écran non projeté)</button></div>`;
   if ($('#b-peek')) $('#b-peek').onclick = () => { peek = true; podAnim = true; podKey = ''; render(); };
@@ -436,6 +477,7 @@ function render() {
   ev.sort((x, y) => y.a.t - x.a.t);
   $('#feed').innerHTML = ev.slice(0, 30).map(({ s, a }) => `<li><span class="t">${hm(a.t)}</span><b>${esc(nm(s))}</b> ${esc(actText(a))}</li>`).join('') || '<li class="w">Pas encore d\'activité.</li>';
   for (const el of document.querySelectorAll('.helpme[data-sid], .col[data-sid], .sboard li[data-sid]')) el.onclick = () => openDrawer(el.dataset.sid);
+  for (const el of document.querySelectorAll('[data-done]')) el.onclick = async () => { el.disabled = true; try { await studentAct(el.dataset.done, 'helpdone'); } catch (e) { alert('Échec : ' + e.message); el.disabled = false; } };
   // chips
   const counts = { all: n, on, strug, fin, off: data.filter(s => state(s) === 'off').length };
   $('#chips').innerHTML = [['all', 'Tous'], ['on', 'En ligne'], ['strug', 'En difficulté'], ['fin', 'Terminé'], ['off', 'Hors ligne']]
@@ -452,27 +494,52 @@ function render() {
     const st = state(s), t = totals(s), p = curPart(s), pn = PN[s.current], la = lastAct(s);
     const curTag = !pn ? '—' : `${pn[1]} · ${esc(pn[2])} ${p.s === 'done' ? '<span class="tag ok">validée</span>' : (p.f || 0) >= 3 ? `<span class="tag bad">${p.f} échecs</span>` : p.a ? `<span class="tag blue">${p.ok || 0}/${p.n || 0}</span>` : ''}`;
     const tro = s.trophies.length ? `<span class="tag ${s.trophies.includes('Pro') ? 'prim' : 'ok'}">${esc(s.trophies[s.trophies.length - 1])}</span>` : '<span class="w" style="color:var(--muted)">—</span>';
-    return `<tr data-sid="${esc(s.sid)}"${s.help ? ' class="needhelp"' : ''}><td class="num"><b>${isStaff(s) ? '–' : rankOf.get(s.sid)}</b></td><td><span class="name"><span class="dot ${st}" title="${stLabel(st)}"></span>${esc(nm(s))}${isStaff(s) ? ' <span class="tag">équipe</span>' : ''}${s.help ? ' <span class="tag bad">aide</span>' : ''}</span></td>
+    return `<tr data-sid="${esc(s.sid)}"${s.help ? ' class="needhelp"' : ''}><td class="num"><b>${isStaff(s) ? '–' : rankOf.get(s.sid)}</b></td><td><span class="name"><span class="dot ${st}" title="${stLabel(st)}"></span>${esc(nm(s))}${isStaff(s) ? ` <span class="tag">${s.excluded ? 'hors concours' : 'équipe'}</span>` : ''}${s.adj ? ` <span class="tag blue">${s.adj > 0 ? '+' : ''}${s.adj} pts</span>` : ''}${s.help ? ' <span class="tag bad">aide</span>' : ''}</span></td>
       <td class="num"><b>${score(s)}</b></td><td>${curTag}</td>
       <td><span class="pbar"><i style="width:${100 * PARTS.filter(([id]) => s.parts && s.parts[id] && s.parts[id].s === 'done').length / PARTS.length}%"></i></span>${PARTS.filter(([id]) => s.parts && s.parts[id] && s.parts[id].s === 'done').length}/9</td><td class="num">${t.a}</td><td class="num">${t.f}</td><td class="num">${t.h}</td>
       <td class="num">${dur(s.seen - s.started)}</td><td class="last" title="${esc(actText(la))}">${esc(actText(la))} · ${ago(la ? la.t : s.seen)}</td></tr>`;
   }).join('') || `<tr><td colspan="10" class="empty">Aucun étudiant ne correspond.</td></tr>`;
   for (const tr of document.querySelectorAll('tr[data-sid]')) tr.onclick = () => openDrawer(tr.dataset.sid);
-  if (openSid) openDrawer(openSid, true);
+  if (openSid) { const d = $('#drawer'); if (!(d && d.contains(document.activeElement) && document.activeElement.tagName === 'INPUT')) openDrawer(openSid, true); }
 }
 
+let drawerMsg = { sid: null, t: '', bad: false, at: 0 };
+async function studentAct(sid, action, value) {
+  const r = await fetch('/api/students', { method: 'POST', headers: { 'x-prof-key': KEY, 'content-type': 'application/json' }, body: JSON.stringify({ sid, action, value }), cache: 'no-store' });
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+  await refresh(); return j;
+}
 function openDrawer(sid, keep) {
   const s = data.find(x => x.sid === sid); if (!s) return closeDrawer();
   openSid = sid; const d = $('#drawer'), st = state(s), t = totals(s);
   d.innerHTML = `<header><span class="dot ${st}"></span><h3>${esc(nm(s))}</h3><button class="btn" id="dx">Fermer</button></header><div class="body">
     <p style="margin-top:0;color:var(--muted)">${stLabel(st)} · vu ${ago(s.seen)} · commencé à ${hm(s.started)} · durée ${dur(s.seen - s.started)}<br>
-    <b>Score ${score(s)} / ${MAX} pts</b> · ${isStaff(s) ? 'hors concours (équipe)' : 'rang ' + (ranked().findIndex(x => x.sid === s.sid) + 1)} · ${t.a} tests lancés, ${t.f} échecs, ${t.h} indices, ${t.r} exécutions${s.help ? ' · <span class="tag bad">✋ demande d’aide</span>' : ''}</p>
+    <b>Score ${score(s)} / ${MAX} pts</b> · ${isStaff(s) ? (s.excluded ? 'hors concours' : 'hors concours (équipe)') : 'rang ' + (ranked().findIndex(x => x.sid === s.sid) + 1)} · ${t.a} tests lancés, ${t.f} échecs, ${t.h} indices, ${t.r} exécutions${s.help ? ' · <span class="tag bad">✋ demande d’aide</span>' : ''}</p>
     <div class="pgrid">${PARTS.map(([id, num, title, m]) => { const p = (s.parts || {})[id] || {}; return `<div class="pc ${p.s || 'todo'} ${s.current === id ? 'cur' : ''}"><b>${num} · ${esc(title)}</b>
       ${p.s === 'done' ? `<span class="tag ok">validée ${hm(p.d)}</span>` : p.s === 'progress' ? `<span class="tag blue">en cours</span>` : `<span style="color:var(--muted)">non commencée</span>`}
       <div style="color:var(--muted);margin-top:3px">${p.a || 0} test(s) · ${p.f || 0} échec(s) · ${p.h || 0} indice(s)${p.n ? ` · dernier : ${p.ok}/${p.n}` : ''}</div></div>`; }).join('')}</div>
+    <h3 class="dh">Gérer cet étudiant</h3>
+    <div class="manage">
+      <div class="mrow"><label for="m-name">Nom affiché</label><input id="m-name" value="${esc(nm(s))}" maxlength="80"><button class="kbtn" id="m-ren">Renommer</button></div>
+      ${s.origName ? `<div class="mnote">Nom saisi par l’étudiant : ${esc(s.origName)}</div>` : ''}
+      <div class="mrow"><label for="m-adj">Points ±</label><input id="m-adj" value="${s.adj ? (s.adj > 0 ? '+' : '') + s.adj : ''}" placeholder="ex. +20 ou −10" inputmode="numeric"><button class="kbtn" id="m-adjb">Appliquer</button><span class="mnote inl">score calculé : ${baseScore(s)} pts${s.adj ? ` · ajusté : ${score(s)} pts` : ''}</span></div>
+      <div class="mrow btns">${s.help ? '<button class="kbtn helpok" id="m-help">✓ Aide traitée</button>' : ''}
+        <button class="kbtn" id="m-exc">${s.excluded ? 'Remettre dans le classement' : 'Mettre hors concours'}</button>
+        <button class="kbtn danger" id="m-del">Supprimer cet étudiant</button></div>
+      <div class="mmsg${drawerMsg.sid === s.sid && drawerMsg.t ? (drawerMsg.bad ? ' bad' : ' ok') : ''}" id="m-msg" aria-live="polite">${drawerMsg.sid === s.sid && Date.now() - drawerMsg.at < 8000 ? esc(drawerMsg.t) : ''}</div>
+    </div>
     <h3 style="font-size:15px;margin:0 0 8px">Chronologie</h3>
     <ul class="tl">${(s.activity || []).slice().reverse().map(a => `<li class="${esc(a.type)}"><span class="t">${new Date(a.t).toLocaleTimeString('fr-FR')}</span>${esc(actText(a))} <span class="tag prim" style="font-weight:500">${esc(a.type)}</span></li>`).join('') || '<li>Aucune activité.</li>'}</ul></div>`;
   $('#dx').onclick = closeDrawer;
+  const msg = (t, bad) => { drawerMsg = { sid: s.sid, t, bad, at: Date.now() }; const m = $('#m-msg'); if (m) { m.textContent = t; m.className = 'mmsg' + (bad ? ' bad' : ' ok'); } };
+  const run = async (action, value, done) => { try { await studentAct(s.sid, action, value); msg(done); } catch (e) { msg('Échec : ' + e.message, true); } };
+  $('#m-ren').onclick = () => { const v = $('#m-name').value.trim(); if (v.length < 3) return msg('Le nom doit faire au moins 3 caractères.', true); run('rename', v, 'Nom modifié. Il s’affiche aussi chez l’étudiant.'); };
+  $('#m-name').onkeydown = (e) => { if (e.key === 'Enter') $('#m-ren').click(); };
+  $('#m-adjb').onclick = () => { const raw = $('#m-adj').value.trim().replace('−', '-').replace('+', ''); const v = raw === '' ? 0 : Number(raw); if (!Number.isFinite(v) || Math.abs(v) > 900) return msg('Entrez un nombre entre −900 et +900 (0 pour annuler).', true); run('adjust', Math.round(v), v ? 'Points ajustés.' : 'Ajustement annulé.'); };
+  $('#m-adj').onkeydown = (e) => { if (e.key === 'Enter') $('#m-adjb').click(); };
+  if ($('#m-help')) $('#m-help').onclick = () => run('helpdone', null, 'Demande d’aide marquée comme traitée.');
+  $('#m-exc').onclick = () => run(s.excluded ? 'include' : 'exclude', null, s.excluded ? 'L’étudiant est de nouveau classé.' : 'L’étudiant est hors concours.');
+  $('#m-del').onclick = async () => { if (!confirm(`Supprimer « ${nm(s)} » ? Ses données disparaissent du tableau de bord et son navigateur ne pourra plus envoyer de réponses. À utiliser pour un doublon ou un test.`)) return; try { await studentAct(s.sid, 'delete'); closeDrawer(); } catch (e) { msg('Échec : ' + e.message, true); } };
   d.classList.add('open'); $('#scrim').classList.add('on');
 }
 function closeDrawer() { openSid = null; const d = $('#drawer'); if (d) d.classList.remove('open'); const s = $('#scrim'); if (s) s.classList.remove('on'); }

@@ -1052,8 +1052,8 @@ function updName() { if (location.hash.startsWith('#/edit')) return; route(); }
 /* ===== séance commune (chrono lancé par l'enseignant) ===== */
 let SES = null, sesPrev = null, sesSkew = 0;
 const sesNow = () => Date.now() + sesSkew;
-function sesState() { if (!SES) return null; if (SES.state === 'waiting') return 'waiting'; return sesNow() >= SES.end ? 'ended' : 'running'; }
-const sesBlocked = () => { const st = sesState(); return st === 'waiting' || st === 'ended'; };
+function sesState() { if (!SES) return null; if (SES.state === 'waiting' || SES.state === 'paused') return SES.state; return sesNow() >= SES.end ? 'ended' : 'running'; }
+const sesBlocked = () => { const st = sesState(); return st === 'waiting' || st === 'ended' || st === 'paused'; };
 function pollSession() {
   if (!ONLINE) return;
   fetch('/api/session', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(d => {
@@ -1064,7 +1064,9 @@ const mmss = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${St
 function updateGate() {
   const st = sesState();
   if (st !== sesPrev) {
-    if (sesPrev === 'waiting' && st === 'running') toast('C’est parti ! Vous avez ' + Math.round((SES.end - SES.start) / 60000) + ' minutes.');
+    if (sesPrev === 'waiting' && st === 'running') toast('C’est parti ! Vous avez ' + mmss(SES.end - sesNow()) + '.');
+    if (sesPrev === 'ended' && st === 'running') toast('Temps supplémentaire : il reste ' + mmss(SES.end - sesNow()) + '.');
+    if (sesPrev === 'paused' && st === 'running') toast('L’atelier reprend.');
     if (st === 'ended' && location.hash.startsWith('#/edit')) { go('#/'); }
     if (st === 'ended') track('fin', null, 'Temps écoulé');
     sesPrev = st;
@@ -1072,9 +1074,11 @@ function updateGate() {
   let g = $('#rl-gate');
   if (!S.name || !st || st === 'running') { if (g) { g.classList.add('out'); setTimeout(() => g && g.remove(), 300); } return; }
   if (!g) { g = document.createElement('div'); g.id = 'rl-gate'; document.body.appendChild(g); }
-  const key = st;
+  const key = st + (st === 'ended' ? totalScore() : '');
   if (g.dataset.k === key) return; g.dataset.k = key; g.classList.remove('out');
-  g.innerHTML = st === 'waiting'
+  g.innerHTML = st === 'paused'
+    ? `<div class="gate-box"><div class="gate-flag">⏸</div><h2>Atelier en pause</h2><p>Le chrono est arrêté. Il reprendra au signal de l’enseignant.</p><div class="gate-score"><b>${mmss(SES.left)}</b><span>restantes</span></div></div>`
+    : st === 'waiting'
     ? `<div class="gate-box"><img alt="" src="${LOGO_URI}"><h2>Bienvenue, ${esc(dispName())}</h2><p>L’atelier n’a pas encore commencé.<br>Il démarrera au signal de l’enseignant.</p><div class="gate-wait"><i></i><i></i><i></i></div></div>`
     : `<div class="gate-box end"><div class="gate-flag">⏱</div><h2>Temps écoulé !</h2><p>L’atelier est terminé. Vos réponses sont enregistrées.</p><div class="gate-score"><b>${totalScore()}</b><span>points</span></div><p class="gate-sm">Le classement est dévoilé à l’écran.</p></div>`;
 }
@@ -1086,6 +1090,7 @@ function tick() {
   const box = el.parentElement;
   if (st === 'running') { const left = SES.end - sesNow(); el.textContent = mmss(left); box.classList.toggle('rl-late', left < 5 * 60000); box.title = 'Temps restant'; return; }
   if (st === 'waiting') { el.textContent = 'en attente'; return; }
+  if (st === 'paused') { el.textContent = mmss(SES.left) + ' ⏸'; return; }
   if (st === 'ended') { el.textContent = 'terminé'; box.classList.add('rl-late'); return; }
   const ms = S.started ? Date.now() - S.started : 0, s = Math.floor(ms / 1000);
   el.textContent = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
@@ -1524,7 +1529,16 @@ function summary() {
 function sync() {
   if (!ONLINE || !S || !S.started || !S.sid) return;
   lastSync = Date.now();
-  try { fetch('/api/track', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(summary()), keepalive: true }).catch(() => {}); } catch (e) { /* hors ligne */ }
+  try {
+    fetch('/api/track', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(summary()), keepalive: true })
+      .then(r => r.status === 200 ? r.json() : null).then(applyServer).catch(() => {});
+  } catch (e) { /* hors ligne */ }
+}
+// corrections de l'enseignant renvoyées par le serveur : nom corrigé, demande d'aide traitée
+function applyServer(d) {
+  if (!d) return;
+  if (d.name && d.name !== S.name) { S.name = d.name; save(); if (!location.hash.startsWith('#/edit')) route(); toast('Votre nom a été corrigé par l’enseignant : ' + dispName()); }
+  if (d.helpDone && S.help && S.help.t <= d.helpDone) { S.help = null; save(); for (const b of $$('[data-help]')) b.outerHTML = helpBtn(); for (const b of $$('[data-help]')) b.onclick = toggleHelp; toast('Votre demande d’aide a été prise en charge.'); }
 }
 
 /* ================================================================ boot */

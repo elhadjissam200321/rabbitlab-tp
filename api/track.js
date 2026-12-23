@@ -26,16 +26,20 @@ module.exports = async (req, res) => {
     parts: b.parts && typeof b.parts === 'object' ? b.parts : {},
     activity: Array.isArray(b.activity) ? b.activity.slice(-150).map((a) => ({ t: Number(a.t) || 0, type: String(a.type || '').slice(0, 20), part: a.part ? String(a.part).slice(0, 8) : null, detail: String(a.detail || '').slice(0, 200) })) : [],
   };
-  // Après la fin du chrono, les scores sont figés : on n'accepte plus de nouvelles réponses.
+  // Séance et corrections de l'enseignant
+  let ses = null, o = null;
   try {
-    const [sv] = await pipeline([['GET', 'rl:session']]);
-    const ses = sv ? JSON.parse(sv) : null;
-    if (ses && ses.end && Date.now() > ses.end + 10000) return res.status(204).end();
-  } catch (e) { /* sans séance : on enregistre normalement */ }
+    const [sv, ov] = await pipeline([['GET', 'rl:session'], ['GET', 'rl:o:' + doc.sid]]);
+    ses = sv ? JSON.parse(sv) : null; o = ov ? JSON.parse(ov) : null;
+  } catch (e) { /* on enregistre normalement */ }
+  const reply = { name: o && o.name || null, helpDone: o && o.helpDone || 0, deleted: !!(o && o.deleted) };
+  if (o && o.deleted) return res.status(200).json(reply);
+  // Après la fin du chrono (10 s de marge), les scores sont figés : on n'accepte plus de nouvelles réponses.
+  if (ses && ses.end && !ses.pausedLeft && Date.now() > ses.end + 10000) return res.status(200).json(reply);
   const json = JSON.stringify(doc);
   if (json.length > 80000) return res.status(413).json({ error: 'trop volumineux' });
   try {
     await pipeline([['SET', 'rl:s:' + doc.sid, json, 'EX', String(TTL)], ['SADD', 'rl:ids', doc.sid], ['EXPIRE', 'rl:ids', String(TTL)]]);
   } catch (e) { return res.status(502).json({ error: 'stockage indisponible' }); }
-  res.status(204).end();
+  res.status(200).json(reply);
 };
